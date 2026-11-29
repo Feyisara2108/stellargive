@@ -13,6 +13,7 @@ const CREATOR = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 3)).publicKey();
 const TOKEN = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 4)).publicKey();
 
 // 11 active campaigns: 9 on first page (PAGE_SIZE), 2 after "Load more".
+// 11 active campaigns: 9 fit on the first page (PAGE_SIZE), 2 spill onto "Load more".
 const CAMPAIGNS: CampaignSeed[] = [
   ...Array.from({ length: 3 }, (_, i) => ({
     id: i + 1,
