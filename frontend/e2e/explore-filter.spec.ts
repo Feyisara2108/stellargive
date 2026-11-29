@@ -5,20 +5,14 @@ import { mockSorobanRPC, type CampaignSeed } from "./support/rpc-mock";
 /**
  * E2E: Explore category filter, search empty-state, and "Load more" pagination (#1133).
  *
- * The previous version of this file asserted against markup that never existed
- * (a `[data-test-id='category-filter']` dropdown, a `#explore-search` fill, a
- * "Load More" button) and so every test in it failed. This rewrite drives the
- * real Explore page — the desktop category tablist, the `#explore-search`
- * input, and the "Load more" button — against a seeded catalogue served
- * through mocked Soroban RPC, mirroring the approach in explore.spec.ts (which
- * already covers status tabs, free-text search, and URL persistence, so this
- * file sticks to what that one doesn't: category filtering, the no-results
- * empty state, and pagination).
+ * Drives the real Explore page against a seeded catalogue via shared Soroban RPC
+ * mocks (category tabs, empty search state, PAGE_SIZE=9 pagination).
  */
 
 const CREATOR = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 3)).publicKey();
 const TOKEN = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 4)).publicKey();
 
+// 11 active campaigns: 9 on first page (PAGE_SIZE), 2 after "Load more".
 // 11 active campaigns: 9 fit on the first page (PAGE_SIZE), 2 spill onto "Load more".
 const CAMPAIGNS: CampaignSeed[] = [
   ...Array.from({ length: 3 }, (_, i) => ({
