@@ -436,14 +436,17 @@ describe("DonateModal", () => {
         throw new Error("Storage is blocked");
       });
 
-      expect(() => {
-        render(<DonateModal campaign={baseCampaign} open onOpenChange={() => {}} />);
-      }).not.toThrow();
+      try {
+        expect(() => {
+          render(<DonateModal campaign={baseCampaign} open onOpenChange={() => {}} />);
+        }).not.toThrow();
 
-      const input = await screen.findByLabelText(/Amount/i);
-      expect(input).toHaveValue("");
-
-      getItemSpy.mockRestore();
+        const input = await screen.findByLabelText(/Amount/i);
+        expect(input).toHaveValue("");
+      } finally {
+        // Restore even on failure so blocked storage never leaks into later tests.
+        getItemSpy.mockRestore();
+      }
     });
   });
 

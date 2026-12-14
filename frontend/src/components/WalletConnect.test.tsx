@@ -6,6 +6,7 @@ import { WalletConnect } from "./WalletConnect";
 import { MockWalletProvider, useMockWallet } from "./MockWalletProvider";
 import { WalletContext } from "@/lib/WalletProvider";
 import { toast } from "sonner";
+import { getSACBalance } from "@/lib/soroban";
 
 // Mock external dependencies
 vi.mock("sonner", () => ({
@@ -923,6 +924,9 @@ describe("WalletConnect Component", () => {
     });
 
     it("closes when focus moves outside the dropdown", async () => {
+      // afterEach resets the module mock, so restore a successful balance here;
+      // a failed fetch would add a Retry button to the tab order.
+      vi.mocked(getSACBalance).mockResolvedValue(BigInt(1000000000));
       const user = userEvent.setup();
 
       render(
@@ -935,6 +939,7 @@ describe("WalletConnect Component", () => {
       const toggle = await screen.findByRole("button", { name: /GTES/i });
       await user.click(toggle);
       expect(screen.getByText(/^Wallet address$/i)).toBeInTheDocument();
+      expect(await screen.findByText("100 XLM")).toBeInTheDocument();
 
       // toggle -> Disconnect -> Outside
       await user.tab();

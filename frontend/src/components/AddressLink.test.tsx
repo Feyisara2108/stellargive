@@ -204,12 +204,15 @@ describe("AddressLink — copy interaction", () => {
     expect(writeText).toHaveBeenCalledTimes(1);
   });
 
-  it("ignores unrelated keys on the copy button", () => {
-    const writeText = vi.fn();
-    Object.assign(navigator, { clipboard: { writeText } });
+  it("ignores unrelated keys on the copy button", async () => {
+    // userEvent.setup() installs navigator.clipboard as a getter-only stub, so
+    // spy on it (as the Enter/Space tests do) rather than reassigning it.
+    const user = userEvent.setup();
+    const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
     render(<AddressLink address={FULL_ADDRESS} />);
 
-    fireEvent.keyDown(screen.getByRole("button", { name: /copy address/i }), { key: "a" });
+    screen.getByRole("button", { name: /copy address/i }).focus();
+    await user.keyboard("a");
 
     expect(writeText).not.toHaveBeenCalled();
   });

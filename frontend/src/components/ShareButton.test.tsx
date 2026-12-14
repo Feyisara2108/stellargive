@@ -250,6 +250,10 @@ describe("ShareButton — native share", () => {
 
 describe("ShareButton — copy feedback timing", () => {
   afterEach(() => {
+    // Restore setTimeout/clearTimeout spies while the fake timers they wrap are
+    // still installed. Restoring them after useRealTimers() would put the fake
+    // setTimeout back on globalThis, hanging every later waitFor/findBy.
+    vi.restoreAllMocks();
     vi.useRealTimers();
   });
 

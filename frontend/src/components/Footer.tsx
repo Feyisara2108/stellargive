@@ -55,7 +55,15 @@ function ExternalLink({
       aria-label={label ? `${label} (opens in a new tab)` : undefined}
     >
       {children}
-      {!label && <span className="sr-only"> (opens in a new tab)</span>}
+      {/* The separating space lives outside the span: accessible-name
+          computation trims each child element's text, so a space inside the
+          span would be dropped and the name would read "Explorer(opens…". */}
+      {!label && (
+        <>
+          {" "}
+          <span className="sr-only">(opens in a new tab)</span>
+        </>
+      )}
     </a>
   );
 }

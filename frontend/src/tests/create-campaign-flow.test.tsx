@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, waitFor, act } from "@/test/render";
 import { http, HttpResponse } from "msw";
-import { scValToNative } from "@stellar/stellar-sdk";
+import { nativeToScVal, scValToNative } from "@stellar/stellar-sdk";
 import { server } from "@/mocks/setup";
 import { CreateCampaignForm } from "@/components/CreateCampaignForm";
 import { MockWalletProvider } from "@/components/MockWalletProvider";
@@ -95,7 +95,8 @@ describe("Integration: campaign creation flow with IPFS upload mock", () => {
     // Default successful transaction submission
     submitTransactionMock.mockResolvedValue({
       hash: "mock-create-tx-hash",
-      campaignId: "42",
+      // useCreateCampaign decodes the new id from the contract's u64 return value (#1406).
+      returnValue: nativeToScVal(42n, { type: "u64" }),
       status: "SUCCESS",
     });
 
@@ -229,7 +230,7 @@ describe("Integration: campaign creation flow with IPFS upload mock", () => {
     // Verify upload metadata display
     expect(await screen.findByText(/Selected: relief-banner\.png/i)).toBeInTheDocument();
     await waitFor(() => {
-      expect(screen.getByText(`CID: ${MOCK_METADATA_URI}`)).toBeInTheDocument();
+      expect(screen.getByText(`Uploaded to: ${MOCK_METADATA_URI}`)).toBeInTheDocument();
     });
 
     // 9. All fields are valid -> walk Details -> Funding -> Review, where submit enables

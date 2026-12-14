@@ -8,8 +8,15 @@ const LEGACY_CONSENT_KEY = "stellargive_analytics_consent";
  */
 export function hasAnalyticsConsent(): boolean {
   if (typeof window === "undefined") return false;
-  const consent = localStorage.getItem(CONSENT_KEY) ?? localStorage.getItem(LEGACY_CONSENT_KEY);
-  return consent === "accepted";
+  // Storage access throws when site data is blocked (some private modes). Treat
+  // that as "no consent" rather than throwing: this runs inside logger.error, so
+  // a throw here would escape the caller's own catch block.
+  try {
+    const consent = localStorage.getItem(CONSENT_KEY) ?? localStorage.getItem(LEGACY_CONSENT_KEY);
+    return consent === "accepted";
+  } catch {
+    return false;
+  }
 }
 
 type SentryModule = typeof import("@sentry/nextjs");
@@ -90,8 +97,12 @@ export const initializeAnalytics = initAnalytics;
  */
 export function setAnalyticsConsent(consent: "accepted" | "declined"): void {
   if (typeof window === "undefined") return;
-  localStorage.setItem(CONSENT_KEY, consent);
-  localStorage.setItem(LEGACY_CONSENT_KEY, consent);
+  try {
+    localStorage.setItem(CONSENT_KEY, consent);
+    localStorage.setItem(LEGACY_CONSENT_KEY, consent);
+  } catch {
+    // Storage is blocked; the choice still applies for this page view below.
+  }
 
   if (consent === "accepted") {
     initAnalytics();

@@ -168,13 +168,11 @@ describe("Breadcrumbs", () => {
     });
 
     it("escapes ampersands and line separators while preserving parsed JSON", () => {
-      const title = "Tom & Jerry  ";
-      const { container } = render(
-        <Breadcrumbs items={[{ label: title, href: "/campaign/2" }]} />,
-      );
+      const title = "Tom & Jerry\u2028\u2029";
+      const { container } = render(<Breadcrumbs items={[{ label: title, href: "/campaign/2" }]} />);
 
       const raw = container.querySelector('script[type="application/ld+json"]')!.innerHTML;
-      expect(raw).not.toMatch(/[&  ]/);
+      expect(raw).not.toMatch(/[&\u2028\u2029]/);
       expect(JSON.parse(raw).itemListElement[0].name).toBe(title);
     });
   });

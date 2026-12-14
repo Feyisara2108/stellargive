@@ -94,7 +94,8 @@ describe("EventFeed — error state", () => {
     render(<EventFeed />);
     expect(screen.getByRole("alert")).toHaveTextContent(/Unable to load recent activity/i);
     expect(screen.getByRole("button", { name: /Retry/i })).toBeInTheDocument();
-    expect(screen.getByText(/Recent Activity/i)).toBeInTheDocument();
+    // The alert text also says "recent activity", so match the card heading.
+    expect(screen.getByRole("heading", { name: /Recent Activity/i })).toBeInTheDocument();
     expect(screen.queryByText(/No activity yet/i)).not.toBeInTheDocument();
   });
 

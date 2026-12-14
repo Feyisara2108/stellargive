@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@/test/render";
+import { render, screen, fireEvent, waitFor, within } from "@/test/render";
 import { axe, toHaveNoViolations } from "jest-axe";
 import { CreateCampaignForm } from "./CreateCampaignForm";
 
@@ -481,7 +481,9 @@ describe("CreateCampaignForm", () => {
     });
 
     it("redirects to the created campaign when the mutation returns a campaignId", async () => {
-      createCampaignState.mutateAsync = vi.fn().mockResolvedValue({ hash: "abcd", campaignId: 42n });
+      createCampaignState.mutateAsync = vi
+        .fn()
+        .mockResolvedValue({ hash: "abcd", campaignId: 42n });
 
       renderForm();
       await openForm();
@@ -614,8 +616,10 @@ describe("CreateCampaignForm — cover image upload accessibility", () => {
     await waitFor(() => expect(liveRegion).toHaveTextContent("Image uploaded"));
     expect(screen.getByText(/Uploaded to: ipfs:\/\/bafyexample/)).toBeInTheDocument();
     expect(screen.queryByText(/^CID:/)).not.toBeInTheDocument();
-    // The character counter no longer announces on every change.
-    const counter = screen.getByText(/^\d+\/\d+$/);
+    // The URI's character counter no longer announces on every change. Scope the
+    // query to the URI row: the title field has its own N/50 counter.
+    const uriRow = screen.getByText(/Uploaded to: ipfs:\/\/bafyexample/).parentElement!;
+    const counter = within(uriRow).getByText(/^\d+\/\d+$/);
     expect(counter).not.toHaveAttribute("aria-live");
   });
 });
@@ -649,6 +653,9 @@ describe("CreateCampaignForm — sessionStorage guard", () => {
     const title = screen.getByPlaceholderText(/Flood Relief 2024/i);
     fireEvent.change(title, { target: { value: "Flood Relief 2024" } });
     expect(title).toHaveValue("Flood Relief 2024");
+  });
+});
+
 describe("CreateCampaignForm — live preview accessibility", () => {
   it("resolves getByLabelText(/Campaign Title/i) to a single element while the dialog is open", async () => {
     renderForm();
@@ -662,10 +669,11 @@ describe("CreateCampaignForm — live preview accessibility", () => {
   });
 
   it("hides the live preview card from assistive technology with inert and aria-hidden", async () => {
-    const { container } = renderForm();
+    const { baseElement } = renderForm();
     await openForm();
 
-    const hiddenPreview = container.querySelector('[inert][aria-hidden="true"]');
+    // The dialog is portalled to document.body, outside the render container.
+    const hiddenPreview = baseElement.querySelector('[inert][aria-hidden="true"]');
     expect(hiddenPreview).toBeInTheDocument();
     expect(hiddenPreview?.querySelector('[role="progressbar"]')).not.toBeNull();
   });
