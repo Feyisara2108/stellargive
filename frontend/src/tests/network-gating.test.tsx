@@ -156,6 +156,18 @@ async function simulateNetworkSwitch(newNetwork: string) {
   });
 }
 
+/**
+ * A disabled button cannot take focus, so each action wraps it in a focusable anchor that carries
+ * `aria-describedby`, pointing at an always-present sr-only reason (#1404).
+ */
+function expectDescribedByWrongNetworkReason(button: HTMLElement) {
+  const anchor = button.parentElement as HTMLElement;
+  expect(anchor).toHaveAttribute("tabindex", "0");
+  const reasonId = anchor.getAttribute("aria-describedby");
+  expect(reasonId).toBeTruthy();
+  expect(document.getElementById(reasonId!)).toHaveTextContent(WRONG_NETWORK_REASON);
+}
+
 describe("Integration: wrong-network action gating across actions", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -183,21 +195,20 @@ describe("Integration: wrong-network action gating across actions", () => {
     expect(claimButton).toBeDisabled();
     expect(refundButton).toBeDisabled();
 
-    // 2. Assert disabled reasons are surfaced via aria-describedby attributes
-    expect(donateButton).toHaveAttribute("aria-describedby", "donate-disabled-reason");
-    expect(claimButton).toHaveAttribute("aria-describedby", "claim-disabled-reason");
-    expect(refundButton).toHaveAttribute("aria-describedby", "refund-disabled-reason");
+    // 2. Assert disabled reasons are surfaced via aria-describedby on each focusable wrapper
+    for (const button of [donateButton, claimButton, refundButton]) {
+      expectDescribedByWrongNetworkReason(button);
+    }
 
     // 3. Assert disabled reason text is surfaced to the user on hover
-    fireEvent.mouseEnter(donateButton.parentElement as HTMLElement);
-    expect(await screen.findByText(WRONG_NETWORK_REASON)).toBeInTheDocument();
-
-    fireEvent.mouseEnter(claimButton.parentElement as HTMLElement);
-    expect(await screen.findByText(WRONG_NETWORK_REASON)).toBeInTheDocument();
-    fireEvent.mouseLeave(claimButton.parentElement as HTMLElement);
-
-    fireEvent.mouseEnter(refundButton.parentElement as HTMLElement);
-    expect(await screen.findByText(WRONG_NETWORK_REASON)).toBeInTheDocument();
+    // (The sr-only reasons always hold the same text, so query the tooltip itself.)
+    for (const button of [donateButton, claimButton, refundButton]) {
+      const anchor = button.parentElement as HTMLElement;
+      fireEvent.mouseEnter(anchor);
+      expect(await screen.findByRole("tooltip")).toHaveTextContent(WRONG_NETWORK_REASON);
+      fireEvent.mouseLeave(anchor);
+      await waitFor(() => expect(screen.queryByRole("tooltip")).not.toBeInTheDocument());
+    }
 
     // 4. Assert clicking disabled actions does not trigger mutations or dialogs
     fireEvent.click(donateButton);
@@ -224,9 +235,10 @@ describe("Integration: wrong-network action gating across actions", () => {
     });
 
     // 7. Assert disabled reason attributes are removed
-    expect(donateButton).not.toHaveAttribute("aria-describedby", "donate-disabled-reason");
-    expect(claimButton).not.toHaveAttribute("aria-describedby", "claim-disabled-reason");
-    expect(refundButton).not.toHaveAttribute("aria-describedby", "refund-disabled-reason");
+    for (const button of [donateButton, claimButton, refundButton]) {
+      expect(button.parentElement).not.toHaveAttribute("aria-describedby");
+      expect(button.parentElement).not.toHaveAttribute("tabindex");
+    }
 
     // 8. Assert donate action can now be opened
     fireEvent.click(donateButton);
@@ -258,9 +270,9 @@ describe("Integration: wrong-network action gating across actions", () => {
     await waitFor(() => expect(refundButton).toBeDisabled());
 
     // Reasons are surfaced again
-    expect(donateButton).toHaveAttribute("aria-describedby", "donate-disabled-reason");
-    expect(claimButton).toHaveAttribute("aria-describedby", "claim-disabled-reason");
-    expect(refundButton).toHaveAttribute("aria-describedby", "refund-disabled-reason");
+    for (const button of [donateButton, claimButton, refundButton]) {
+      expectDescribedByWrongNetworkReason(button);
+    }
   });
 });
 

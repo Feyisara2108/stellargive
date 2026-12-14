@@ -171,13 +171,22 @@ describe("Integration: claim funds flow from goal funding to beneficiary claim",
     // Claim button is initially disabled because campaign is Active (not yet Funded or Expired)
     const claimButton = await screen.findByRole("button", { name: /Claim Funds/i });
     expect(claimButton).toBeDisabled();
-    expect(claimButton).toHaveAttribute("aria-describedby", "claim-disabled-reason");
+    // The disabled button cannot take focus, so its focusable wrapper carries the description.
+    const claimAnchor = claimButton.parentElement as HTMLElement;
+    expect(claimAnchor).toHaveAttribute("tabindex", "0");
+    const claimReasonId = claimAnchor.getAttribute("aria-describedby");
+    expect(claimReasonId).toBeTruthy();
+    expect(document.getElementById(claimReasonId!)).toHaveTextContent(
+      "Campaign must be fully funded or expired before claiming",
+    );
 
-    // Hovering surfaces the disabled reason to the user
-    fireEvent.mouseEnter(claimButton.parentElement as HTMLElement);
-    expect(
-      await screen.findByText("Campaign must be fully funded or expired before claiming"),
-    ).toBeInTheDocument();
+    // Hovering surfaces the disabled reason to the user (query the tooltip itself:
+    // the sr-only reason above always holds the same text)
+    fireEvent.mouseEnter(claimAnchor);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "Campaign must be fully funded or expired before claiming",
+    );
+    fireEvent.mouseLeave(claimAnchor);
 
     // 1. Simulate donations reaching the funding goal (donate the remaining 20 XLM)
     fireEvent.click(donateButton);
@@ -223,6 +232,13 @@ describe("Integration: claim funds flow from goal funding to beneficiary claim",
       `Raised: ${100_0000000n.toString()}`,
     );
 
+    // Dismiss the modal success dialog: while it is open the rest of the page is
+    // aria-hidden, so role queries against the campaign view would find nothing.
+    fireEvent.click(screen.getAllByRole("button", { name: /^Close$/i })[0]);
+    await waitFor(() => {
+      expect(screen.queryByText(/Donation Successful!/i)).not.toBeInTheDocument();
+    });
+
     // Celebratory badge "🎉 Goal Reached" is rendered
     const goalReachedBadge = screen.getByRole("img", { name: "Goal Reached" });
     expect(goalReachedBadge).toHaveTextContent("🎉 Goal Reached");
@@ -231,7 +247,8 @@ describe("Integration: claim funds flow from goal funding to beneficiary claim",
     await waitFor(() => {
       expect(claimButton).toBeEnabled();
     });
-    expect(claimButton).not.toHaveAttribute("aria-describedby", "claim-disabled-reason");
+    expect(claimAnchor).not.toHaveAttribute("aria-describedby");
+    expect(claimAnchor).not.toHaveAttribute("tabindex");
 
     // 3. Simulate the beneficiary claiming funds successfully
     fireEvent.click(claimButton);

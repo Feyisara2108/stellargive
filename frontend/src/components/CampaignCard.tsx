@@ -14,7 +14,6 @@ import {
   CAMPAIGN_IMAGE_BLUR_DATA_URL,
 } from "@/lib/utils";
 import { NATIVE_XLM_CONTRACT_ID } from "@/lib/tokens";
-import { calculateProgress, getCampaignImageUrl, CAMPAIGN_IMAGE_BLUR_DATA_URL } from "@/lib/utils";
 import { isOptimizableImageUrl } from "../../image-hosts.mjs";
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -29,15 +28,7 @@ const DonateModal = dynamic(
   { ssr: false },
 );
 import { ClaimButton } from "@/components/ClaimButton";
-import {
-  Calendar,
-  Target,
-  TrendingUp,
-  Image as ImageIcon,
-  Ban,
-  Flame,
-  Tag,
-} from "lucide-react";
+import { Calendar, Target, TrendingUp, Image as ImageIcon, Ban, Flame, Tag } from "lucide-react";
 import { ShareButton } from "@/components/ShareButton";
 import { BookmarkButton } from "@/components/BookmarkButton";
 import { AddressLink } from "@/components/AddressLink";
@@ -298,7 +289,9 @@ function CampaignCardComponent({
             value={progress}
             className="h-2"
             indicatorClassName={progressIndicatorVariants[progressVariant]}
-            aria-label={`Fundraising progress for ${campaign.title}`}
+            // The create-form preview card is decorative and hidden from assistive tech;
+            // leaving it unlabelled keeps "Campaign Title" pointing at the real input only.
+            aria-label={isPreview ? undefined : `Fundraising progress for ${campaign.title}`}
           />
           <div className="flex justify-between text-xs text-muted-foreground">
             <span>{progressPercent.toFixed(1)}%</span>
@@ -408,6 +401,7 @@ export const CampaignCard = React.memo(CampaignCardComponent, (prevProps, nextPr
     prevProps.campaign.title === nextProps.campaign.title &&
     prevProps.campaign.metadata_uri === nextProps.campaign.metadata_uri &&
     prevProps.campaign.category === nextProps.campaign.category &&
+    prevProps.campaign.accepted_token === nextProps.campaign.accepted_token &&
     prevProps.detailHrefSearch === nextProps.detailHrefSearch &&
     prevProps.highlightLabel === nextProps.highlightLabel &&
     prevProps.isPreview === nextProps.isPreview &&

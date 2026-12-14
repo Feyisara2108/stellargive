@@ -4,6 +4,10 @@ import { Eye } from "lucide-react";
 import { CampaignCard } from "@/components/CampaignCard";
 import type { Campaign } from "@/lib/soroban";
 
+// React 18 drops a boolean `inert` prop ("Received `true` for a non-boolean attribute");
+// only the string form reaches the DOM. The cast satisfies the React 19-style types.
+const INERT = { inert: "" } as unknown as { inert?: boolean };
+
 interface PreviewToggleProps {
   campaign: Campaign;
   open: boolean;
@@ -33,7 +37,7 @@ export function ReviewPreviewToggle({ campaign, open, onToggle }: PreviewToggleP
           <p className="text-xs text-muted-foreground mb-2">
             This is how your campaign card will look to donors.
           </p>
-          <div inert aria-hidden="true">
+          <div {...INERT} aria-hidden="true">
             <CampaignCard campaign={campaign} isPreview />
           </div>
         </div>
@@ -65,7 +69,7 @@ export function MobileLivePreview({ campaign, open, onToggle }: PreviewTogglePro
           <p className="text-[11px] text-muted-foreground mb-2">
             Live preview reflects current form input in real time.
           </p>
-          <div inert aria-hidden="true">
+          <div {...INERT} aria-hidden="true">
             <CampaignCard campaign={campaign} isPreview />
           </div>
         </div>
@@ -92,7 +96,7 @@ export function DesktopLivePreview({ campaign }: { campaign: Campaign }) {
       </div>
       <div
         className="w-full max-w-[340px] border rounded-xl p-3 bg-muted/20 shadow-sm"
-        inert
+        {...INERT}
         aria-hidden="true"
       >
         <CampaignCard campaign={campaign} isPreview />

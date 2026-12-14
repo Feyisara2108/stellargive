@@ -90,12 +90,6 @@ async function renderNavbarConnected() {
     // it is a stable, unambiguous way to confirm the component (and its async
     // children) finished rendering.
     expect(screen.getAllByRole("navigation").length).toBe(1);
-    // Navbar.tsx renders two <nav> elements: the desktop link group
-    // (aria-label="Main") and the mobile drawer's own <nav>. The outer
-    // wrapper is a <header>, not a <nav>. Asserting the count is a stable,
-    // unambiguous way to confirm the component (and its async children)
-    // finished rendering.
-    expect(screen.getAllByRole("navigation").length).toBe(2);
   });
   return result;
 }

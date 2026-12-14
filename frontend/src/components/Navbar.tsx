@@ -12,9 +12,7 @@ import { ThemeToggle } from "@/components/ThemeToggle";
 import { IconButton } from "@/components/ui/icon-button";
 import { Heart, Menu, X, Search } from "lucide-react";
 import { useState, useEffect, useRef } from "react";
-import { usePrefersReducedMotion } from "@/hooks/usePrefersReducedMotion";
 import { openCommandPalette } from "@/components/CommandPalette";
-import { CommandPalette } from "@/components/CommandPalette";
 
 const NAV_LINKS = [
   { href: "/explore", label: "Explore" },
@@ -167,63 +165,6 @@ export function Navbar() {
         </IconButton>
       </div>
 
-      {/* Backdrop */}
-      <div
-        className={`fixed inset-0 z-40 bg-black/40 ${backdropMotionClass} ${
-          mobileMenuOpen ? "opacity-100 pointer-events-auto" : "opacity-0 pointer-events-none"
-        }`}
-        aria-hidden="true"
-        onClick={closeMenu}
-      />
-
-      {/* Mobile drawer */}
-      <div
-        id="mobile-drawer"
-        ref={drawerRef}
-        role="dialog"
-        aria-modal="true"
-        aria-label="Navigation menu"
-        className={`fixed inset-y-0 left-0 z-50 w-72 bg-background shadow-xl ${motionClass} ${
-          mobileMenuOpen ? "translate-x-0" : "-translate-x-full"
-        }`}
-      >
-        <div className="flex items-center justify-between p-4 border-b">
-          <span className="text-lg font-semibold">Menu</span>
-          <IconButton onClick={closeMenu} aria-label="Close menu">
-            <X size={20} />
-          </IconButton>
-        </div>
-        <nav className="flex flex-col p-4 space-y-4" aria-label="Mobile navigation">
-          {NAV_LINKS.map((link) => {
-            const isActive = pathname
-              ? pathname === link.href || pathname.startsWith(`${link.href}/`)
-              : false;
-            return (
-              <Link
-                key={link.href}
-                href={link.href}
-                aria-current={isActive ? "page" : undefined}
-                className={`text-base font-medium transition-colors py-1 ${
-                  isActive ? "text-primary" : "text-muted-foreground hover:text-foreground"
-                }`}
-                onClick={closeMenu}
-              >
-                {link.label}
-              </Link>
-            );
-          })}
-          <div className="pt-2 border-t">
-            <CreateCampaignForm />
-          </div>
-          {/* Search trigger in mobile drawer */}
-          <button
-            type="button"
-            onClick={() => {
-              closeMenu();
-              openCommandPalette();
-            }}
-            className="flex items-center gap-2 text-base font-medium text-muted-foreground hover:text-foreground transition-colors py-1"
-            aria-label={`Search campaigns (${shortcutLabel})`}
       {/* The backdrop and drawer are only mounted while the menu is open, so
           the controls they repeat (theme picker, create-campaign dialog,
           wallet button) exist once in the DOM and the accessibility tree. */}
@@ -274,7 +215,7 @@ export function Navbar() {
                 type="button"
                 onClick={() => {
                   closeMenu();
-                  setPaletteOpen(true);
+                  openCommandPalette();
                 }}
                 className="flex items-center gap-2 text-base font-medium text-muted-foreground hover:text-foreground transition-colors py-1"
                 aria-label={`Search campaigns (${shortcutLabel})`}
@@ -290,14 +231,8 @@ export function Navbar() {
               </div>
             </nav>
           </div>
-        </nav>
-      </div>
-    </nav>
         </>
       )}
-
-      {/* Command palette — controlled from Navbar so the trigger button works */}
-      <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
     </header>
   );
 }

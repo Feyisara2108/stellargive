@@ -2,7 +2,7 @@
 
 import { useRef } from "react";
 import { Tag, X } from "lucide-react";
-import { FormItem, FormLabel } from "@/components/ui/form";
+import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 import { MAX_TAG_COUNT, MAX_TAG_LENGTH } from "./schema";
 import type { CampaignTagsState } from "./useCampaignTags";
@@ -27,13 +27,15 @@ export function TagsInput({ state, disabled }: TagsInputProps) {
   }
 
   return (
-    <FormItem>
-      <FormLabel htmlFor="campaign-tags-input">
+    // Tags are local state, not a react-hook-form field, so this uses the plain
+    // Label rather than the form helpers, which require a <FormField>.
+    <div className="space-y-2">
+      <Label htmlFor="campaign-tags-input">
         Tags{" "}
         <span className="text-muted-foreground font-normal text-xs">
           (Optional · up to {MAX_TAG_COUNT})
         </span>
-      </FormLabel>
+      </Label>
       <div
         className={cn(
           "flex flex-wrap gap-1.5 min-h-[42px] w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2",
@@ -92,6 +94,6 @@ export function TagsInput({ state, disabled }: TagsInputProps) {
           {MAX_TAG_LENGTH} chars per tag · {MAX_TAG_COUNT - tags.length} remaining
         </p>
       )}
-    </FormItem>
+    </div>
   );
 }

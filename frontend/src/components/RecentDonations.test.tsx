@@ -160,7 +160,10 @@ describe("RecentDonations — address links", () => {
       isError: false,
     } as any);
     render(<RecentDonations campaignId={CAMPAIGN_ID} />);
-    const link = screen.getByRole("link");
+    // The header's "View All" is also a link (#1414), so pick the donor's by name.
+    const link = screen.getByRole("link", {
+      name: `${REAL_DONOR.slice(0, 4)}...${REAL_DONOR.slice(-4)}`,
+    });
     expect(link).toHaveAttribute(
       "href",
       `https://stellar.expert/explorer/testnet/account/${REAL_DONOR}`,
@@ -188,7 +191,10 @@ describe("RecentDonations — address links", () => {
     } as any);
     render(<RecentDonations campaignId={CAMPAIGN_ID} />);
     expect(screen.getByText(/Anonymous/i)).toBeInTheDocument();
-    expect(screen.queryByRole("link")).not.toBeInTheDocument();
+    // Only the header's "View All" activity link remains; no explorer link.
+    expect(screen.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
+      `/activity?search=${CAMPAIGN_ID}`,
+    ]);
   });
 
   it("shows 'Anonymous' when there is no donor address at all", () => {
@@ -199,7 +205,10 @@ describe("RecentDonations — address links", () => {
     } as any);
     render(<RecentDonations campaignId={CAMPAIGN_ID} />);
     expect(screen.getByText(/Anonymous/i)).toBeInTheDocument();
-    expect(screen.queryByRole("link")).not.toBeInTheDocument();
+    // Only the header's "View All" activity link remains; no explorer link.
+    expect(screen.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
+      `/activity?search=${CAMPAIGN_ID}`,
+    ]);
   });
 });
 

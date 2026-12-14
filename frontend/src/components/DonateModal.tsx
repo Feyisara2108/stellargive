@@ -53,12 +53,15 @@ const milestoneKey = (campaignId: bigint, m: MilestonePercent) => `${campaignId.
 // decimals) never pre-fills a donation to a different token.
 const LAST_DONATED_AMOUNT_KEY_PREFIX = "stellargive_last_donated_amount";
 
+// Storage failures are logged with logger.warn, not logger.error: error reports go
+// through Sentry, whose consent check reads localStorage again and would rethrow
+// from inside this catch when storage is blocked.
 function readLastDonatedAmount(acceptedToken: string): string | null {
   try {
     if (typeof window === "undefined") return null;
     return localStorage.getItem(`${LAST_DONATED_AMOUNT_KEY_PREFIX}:${acceptedToken}`);
   } catch (e) {
-    logger.error("Failed to read last donated amount from localStorage", e);
+    logger.warn("Failed to read last donated amount from localStorage", e);
     return null;
   }
 }
@@ -68,7 +71,7 @@ function writeLastDonatedAmount(acceptedToken: string, amount: string): void {
     if (typeof window === "undefined") return;
     localStorage.setItem(`${LAST_DONATED_AMOUNT_KEY_PREFIX}:${acceptedToken}`, amount);
   } catch (e) {
-    logger.error("Failed to save last donated amount to localStorage", e);
+    logger.warn("Failed to save last donated amount to localStorage", e);
   }
 }
 
