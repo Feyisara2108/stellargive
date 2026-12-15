@@ -261,12 +261,21 @@ export default function Home() {
 
       <div className="flex-1">
         {/* Hero Section */}
-        <section className="py-16 md:py-24 bg-gradient-to-b from-primary/5 to-background border-b">
+        <section className="relative overflow-hidden py-20 md:py-28 border-b">
+          {/* Soft warm glows behind the headline; purely decorative. */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(ellipse_70%_55%_at_50%_0%,hsl(var(--primary)/0.14),transparent),radial-gradient(ellipse_45%_40%_at_88%_15%,hsl(var(--warm)/0.14),transparent)]"
+          />
           <div className="container text-center space-y-6">
-            <h1 className="text-4xl md:text-6xl font-extrabold tracking-tight max-w-[800px] mx-auto leading-tight">
+            <p className="mx-auto inline-flex items-center gap-2 rounded-full border bg-card/70 px-3.5 py-1 text-xs font-medium tracking-wide text-muted-foreground backdrop-blur-sm">
+              <span className="h-1.5 w-1.5 rounded-full bg-primary" aria-hidden="true" />
+              Open giving on the Stellar network
+            </p>
+            <h1 className="text-5xl md:text-7xl font-semibold tracking-tight max-w-[860px] mx-auto leading-[1.05]">
               Direct Relief, <span className="text-gradient">Powered by Stellar</span>
             </h1>
-            <p className="text-muted-foreground text-lg md:text-xl max-w-[600px] mx-auto">
+            <p className="text-muted-foreground text-lg md:text-xl max-w-[620px] mx-auto">
               Transparent, fast, and secure relief grants. Connect your wallet to start making a
               real impact today.
             </p>
@@ -283,7 +292,15 @@ export default function Home() {
               </div>
             </div>
 
-            <HeroCTA />
+            <div className="flex flex-wrap items-center justify-center gap-3">
+              <HeroCTA />
+              <Button asChild size="lg" variant="outline" className="mt-4 gap-2 bg-card/60">
+                <Link href="/create">
+                  <Megaphone className="w-4 h-4" />
+                  Start a campaign
+                </Link>
+              </Button>
+            </div>
             <PlatformStats />
           </div>
         </section>

@@ -38,22 +38,20 @@ describe("CampaignStatusBadge — style classes", () => {
     expect(badge.className).toContain("dark:text-green-400");
   });
 
-  it("applies blue classes for Funded", () => {
+  it("applies the primary (green) classes for Funded", () => {
     // Funded/Claimed default to 100% progress and also render milestone badges,
     // so query the status badge by its label rather than container.firstChild.
     render(<CampaignStatusBadge status="Funded" />);
     const badge = screen.getByText("Funded");
-    expect(badge.className).toContain("bg-blue-500/20");
-    expect(badge.className).toContain("text-blue-700");
-    expect(badge.className).toContain("dark:text-blue-400");
+    expect(badge.className).toContain("bg-primary/15");
+    expect(badge.className).toContain("text-primary");
   });
 
-  it("applies blue classes for Claimed", () => {
+  it("applies the primary (green) classes for Claimed", () => {
     render(<CampaignStatusBadge status="Claimed" />);
     const badge = screen.getByText("Claimed");
-    expect(badge.className).toContain("bg-blue-500/20");
-    expect(badge.className).toContain("text-blue-700");
-    expect(badge.className).toContain("dark:text-blue-400");
+    expect(badge.className).toContain("bg-primary/15");
+    expect(badge.className).toContain("text-primary");
   });
 
   it("applies destructive classes for Cancelled", () => {

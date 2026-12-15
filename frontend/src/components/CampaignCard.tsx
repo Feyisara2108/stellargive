@@ -202,8 +202,8 @@ function CampaignCardComponent({
             onError={() => setImgError(true)}
           />
         ) : (
-          <div className="flex flex-col items-center justify-center text-muted-foreground gap-2">
-            <ImageIcon className="w-8 h-8 opacity-40" />
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-gradient-to-br from-primary/10 via-muted to-warm/15 text-muted-foreground">
+            <ImageIcon className="w-8 h-8 opacity-50" />
             <span className="text-[10px] uppercase tracking-widest">No Image</span>
           </div>
         )}

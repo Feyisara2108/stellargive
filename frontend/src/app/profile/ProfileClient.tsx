@@ -241,7 +241,7 @@ export default function ProfilePage() {
             {/* Summary cards */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <StatCard
-                icon={<TrendingUp className="h-4 w-4 text-blue-500" />}
+                icon={<TrendingUp className="h-4 w-4 text-primary" />}
                 title="Total Raised (created)"
                 value={`${formatTokenAmount(totalRaised, 7)} XLM`}
               />
@@ -251,7 +251,7 @@ export default function ProfilePage() {
                 value={`${formatTokenAmount(totalDonated, 7)} XLM`}
               />
               <StatCard
-                icon={<Megaphone className="h-4 w-4 text-purple-500" />}
+                icon={<Megaphone className="h-4 w-4 text-warm" />}
                 title="Active Campaigns"
                 value={activeCount.toString()}
               />

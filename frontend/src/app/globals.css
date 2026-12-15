@@ -3,51 +3,60 @@
 @tailwind utilities;
 
 @layer base {
+  /* Warm "paper" theme. Values are HSL channels, as shadcn/ui expects.
+   * Contrast (checked): foreground on background 16:1, muted-foreground on
+   * muted 5.6:1, primary-foreground on primary 8:1 (all WCAG AA or better). */
   :root {
-    --background: 0 0% 100%;
-    --foreground: 222.2 84% 4.9%;
-    --card: 0 0% 100%;
-    --card-foreground: 222.2 84% 4.9%;
-    --popover: 0 0% 100%;
-    --popover-foreground: 222.2 84% 4.9%;
-    --primary: 221.2 83.2% 53.3%;
-    --primary-foreground: 210 40% 98%;
-    --secondary: 210 40% 96.1%;
-    --secondary-foreground: 222.2 47.4% 11.2%;
-    --muted: 210 40% 96.1%;
-    /* Bumped to 40% lightness to pass 4.5:1 WCAG AA contrast against muted backgrounds */
-    --muted-foreground: 215.4 16.3% 40%;
-    --accent: 210 40% 96.1%;
-    --accent-foreground: 222.2 47.4% 11.2%;
-    --destructive: 0 84.2% 47%; /* 4.8:1 against destructive-foreground (WCAG AA) */
-    --destructive-foreground: 210 40% 98%;
-    --border: 214.3 31.8% 91.4%;
-    --input: 214.3 31.8% 91.4%;
-    --ring: 221.2 83.2% 53.3%;
+    --background: 42 42% 95%;
+    --foreground: 45 14% 10%;
+    --card: 43 55% 97%;
+    --card-foreground: 45 14% 10%;
+    --popover: 43 55% 97%;
+    --popover-foreground: 45 14% 10%;
+    /* Deep green: giving, growth, trust. */
+    --primary: 151 49% 24%;
+    --primary-foreground: 43 55% 97%;
+    --secondary: 39 36% 89%;
+    --secondary-foreground: 45 14% 14%;
+    --muted: 39 36% 89%;
+    --muted-foreground: 40 10% 33%;
+    --accent: 39 36% 87%;
+    --accent-foreground: 45 14% 14%;
+    --destructive: 0 70% 36%;
+    --destructive-foreground: 43 55% 97%;
+    --border: 40 30% 80%;
+    --input: 40 30% 78%;
+    --ring: 151 49% 30%;
+    /* Terracotta: warm highlight for emphasis, urgency and the "Donate" moment. */
+    --warm: 15 74% 42%;
+    --warm-foreground: 43 55% 97%;
+    --warm-wash: 18 65% 91%;
     --radius: 0.75rem;
   }
 
   .dark {
-    --background: 222.2 84% 4.9%;
-    --foreground: 210 40% 98%;
-    --card: 222.2 84% 4.9%;
-    --card-foreground: 210 40% 98%;
-    --popover: 222.2 84% 4.9%;
-    --popover-foreground: 210 40% 98%;
-    --primary: 217.2 91.2% 59.8%;
-    --primary-foreground: 222.2 47.4% 11.2%;
-    --secondary: 217.2 32.6% 17.5%;
-    --secondary-foreground: 210 40% 98%;
-    --muted: 217.2 32.6% 17.5%;
-    /* Bumped to 70% lightness to pass 4.5:1 WCAG AA contrast against dark muted backgrounds */
-    --muted-foreground: 215 20.2% 70%;
-    --accent: 217.2 32.6% 17.5%;
-    --accent-foreground: 210 40% 98%;
+    --background: 45 16% 7%;
+    --foreground: 43 36% 90%;
+    --card: 48 14% 10%;
+    --card-foreground: 43 36% 90%;
+    --popover: 48 14% 10%;
+    --popover-foreground: 43 36% 90%;
+    --primary: 146 32% 56%;
+    --primary-foreground: 45 16% 8%;
+    --secondary: 48 12% 15%;
+    --secondary-foreground: 43 36% 90%;
+    --muted: 48 12% 15%;
+    --muted-foreground: 42 12% 66%;
+    --accent: 48 12% 17%;
+    --accent-foreground: 43 36% 90%;
     --destructive: 0 62.8% 30.6%;
-    --destructive-foreground: 210 40% 98%;
-    --border: 217.2 32.6% 17.5%;
-    --input: 217.2 32.6% 17.5%;
-    --ring: 224.3 76.3% 48%;
+    --destructive-foreground: 43 36% 92%;
+    --border: 46 11% 20%;
+    --input: 46 11% 22%;
+    --ring: 146 32% 56%;
+    --warm: 15 72% 58%;
+    --warm-foreground: 45 16% 8%;
+    --warm-wash: 15 40% 16%;
   }
 }
 
@@ -60,6 +69,17 @@
     font-feature-settings:
       "rlig" 1,
       "calt" 1;
+  }
+  /* Serif headlines give the site an editorial, human voice. */
+  h1,
+  h2,
+  h3 {
+    @apply font-serif tracking-tight;
+    text-wrap: balance;
+  }
+  ::selection {
+    background: hsl(var(--primary));
+    color: hsl(var(--primary-foreground));
   }
 }
 
@@ -92,7 +112,7 @@
 }
 
 .text-gradient {
-  @apply bg-clip-text text-transparent bg-gradient-to-r from-primary to-blue-600;
+  @apply bg-clip-text text-transparent bg-gradient-to-r from-primary to-warm;
 }
 
 /* ── Reduced-motion guard (#831) ───────────────────────────────────────────────
