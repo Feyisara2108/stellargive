@@ -166,73 +166,111 @@ function RpcStatusDot() {
   );
 }
 
+const LINK_CLASS = "text-sm text-muted-foreground transition-colors hover:text-foreground";
+
 export function Footer() {
   return (
-    <footer className="border-t mt-auto">
-      <div className="container flex flex-col gap-4 py-6 md:flex-row md:items-center md:justify-between">
-        <div className="flex flex-col gap-2">
-          <span className="text-sm font-semibold">
+    <footer className="mt-auto border-t bg-secondary/40">
+      <div className="container grid gap-10 py-12 md:grid-cols-[1.4fr_1fr_1fr]">
+        <div className="space-y-4">
+          <span className="font-serif text-2xl font-semibold tracking-tight">
             stellar<span className="text-primary">Give</span>
           </span>
-          <ContractIdDisplay />
-          <div className="flex items-center gap-2 text-xs text-muted-foreground">
-            <span className="font-medium">Network:</span>
-            <RpcStatusDot />
-          </div>
+          <p className="max-w-xs text-sm leading-relaxed text-muted-foreground">
+            Open, on-chain giving for people and causes that need it. Every donation and every
+            payout can be traced on the Stellar network.
+          </p>
           {/* flex-wrap keeps the icons on one line where there's room and folds
               them onto their own lines on narrow viewports. */}
-          <nav aria-label="Social media" className="flex flex-wrap items-center gap-3 mt-1">
+          <nav aria-label="Social media" className="flex flex-wrap items-center gap-3">
             {SOCIAL_LINKS.map(({ href, label, Icon }) => (
               <ExternalLink
                 key={href}
                 href={href}
                 label={label}
                 title={label}
-                className="text-muted-foreground transition-colors hover:text-foreground"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-full border bg-card text-muted-foreground transition-colors hover:text-foreground"
               >
                 <Icon className="h-4 w-4" aria-hidden="true" />
               </ExternalLink>
             ))}
           </nav>
         </div>
-        <nav className="flex flex-wrap items-center gap-4 text-sm text-muted-foreground">
-          <Link href="/explore" className="hover:text-foreground transition-colors">
-            Explore
-          </Link>
-          <Link href="/activity" className="hover:text-foreground transition-colors">
-            Activity
-          </Link>
-          <Link href="/faq" className="hover:text-foreground transition-colors">
-            FAQ
-          </Link>
-          <ExternalLink href={EXPLORER_URL} className="hover:text-foreground transition-colors">
-            Explorer
-          </ExternalLink>
-          <ExternalLink
-            href="https://github.com/Feyisara2108/stellargive#readme"
-            className="hover:text-foreground transition-colors"
-          >
-            Documentation
-          </ExternalLink>
-          <ExternalLink
-            href="https://github.com/Feyisara2108/stellargive#contracts"
-            className="hover:text-foreground transition-colors"
-          >
-            Contracts
-          </ExternalLink>
-          <ExternalLink
-            href="https://github.com/Feyisara2108/stellargive"
-            className="hover:text-foreground transition-colors"
-          >
-            GitHub
-          </ExternalLink>
-          <ExternalLink
-            href={SECURITY_POLICY_URL}
-            className="hover:text-foreground transition-colors"
-          >
-            Security Policy
-          </ExternalLink>
+
+        <nav aria-label="Platform" className="space-y-3">
+          <h2 className="font-sans text-xs font-semibold uppercase tracking-wider text-foreground">
+            Platform
+          </h2>
+          <ul className="space-y-2">
+            <li>
+              <Link href="/explore" className={LINK_CLASS}>
+                Explore
+              </Link>
+            </li>
+            <li>
+              <Link href="/activity" className={LINK_CLASS}>
+                Activity
+              </Link>
+            </li>
+            <li>
+              <Link href="/faq" className={LINK_CLASS}>
+                FAQ
+              </Link>
+            </li>
+          </ul>
         </nav>
+
+        <nav aria-label="Resources" className="space-y-3">
+          <h2 className="font-sans text-xs font-semibold uppercase tracking-wider text-foreground">
+            Resources
+          </h2>
+          <ul className="space-y-2">
+            <li>
+              <ExternalLink href={EXPLORER_URL} className={LINK_CLASS}>
+                Explorer
+              </ExternalLink>
+            </li>
+            <li>
+              <ExternalLink
+                href="https://github.com/Feyisara2108/stellargive#readme"
+                className={LINK_CLASS}
+              >
+                Documentation
+              </ExternalLink>
+            </li>
+            <li>
+              <ExternalLink
+                href="https://github.com/Feyisara2108/stellargive#contracts"
+                className={LINK_CLASS}
+              >
+                Contracts
+              </ExternalLink>
+            </li>
+            <li>
+              <ExternalLink
+                href="https://github.com/Feyisara2108/stellargive"
+                className={LINK_CLASS}
+              >
+                GitHub
+              </ExternalLink>
+            </li>
+            <li>
+              <ExternalLink href={SECURITY_POLICY_URL} className={LINK_CLASS}>
+                Security Policy
+              </ExternalLink>
+            </li>
+          </ul>
+        </nav>
+      </div>
+
+      <div className="border-t">
+        <div className="container flex flex-col gap-3 py-5 md:flex-row md:items-center md:justify-between">
+          <ContractIdDisplay />
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            <span className="font-medium">Network:</span>
+            <RpcStatusDot />
+          </div>
+        </div>
       </div>
     </footer>
   );
