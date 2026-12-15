@@ -77,7 +77,9 @@ jobs:
         id: deploy
         run: |
           chmod +x scripts/deploy-local.sh scripts/build-contract.sh
-          OUTPUT=$(./scripts/deploy-local.sh)
+          # Print the script's output even when it fails; a bare $(...) under `bash -e`
+          # exits before the echo, which hid the real error (for example a size-budget failure).
+          OUTPUT=$(./scripts/deploy-local.sh 2>&1) || { echo "$OUTPUT"; exit 1; }
           echo "$OUTPUT"
           CONTRACT_ID=$(echo "$OUTPUT" | grep -E '^CONTRACT_ID=' | tail -n1 | cut -d= -f2)
           echo "contract_id=$CONTRACT_ID" >> "$GITHUB_OUTPUT"
