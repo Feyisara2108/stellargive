@@ -36,6 +36,22 @@ import {
 
 const RUN = process.env.RUN_LOCAL_STELLAR === "1";
 
+// One admin for the whole file. The contract can only be initialized once, so a second
+// suite that made its own admin would not be the contract's admin and admin-only calls
+// such as pause would fail. Created lazily inside beforeAll: describe.skipIf still
+// evaluates suite bodies, and jsdom's crypto breaks Keypair.random() in the unit run.
+let contractAdmin: Keypair | undefined;
+
+async function setUpContractAdmin(): Promise<Keypair> {
+  if (!contractAdmin) {
+    const admin = Keypair.random();
+    await fundAccount(admin.publicKey());
+    await initializeContract(admin);
+    contractAdmin = admin;
+  }
+  return contractAdmin;
+}
+
 describe.skipIf(!RUN)("local Stellar network integration", () => {
   let admin: Keypair;
   let donor: Keypair;
@@ -45,25 +61,14 @@ describe.skipIf(!RUN)("local Stellar network integration", () => {
     // Keypairs must be created inside beforeAll — `describe.skipIf` still
     // evaluates the suite body during collection, and jsdom's crypto breaks
     // Keypair.random() when the suite is skipped in the default unit run.
-    admin = Keypair.random();
     donor = Keypair.random();
 
     expect(CONTRACT_ID, "NEXT_PUBLIC_CONTRACT_ID must be set").toBeTruthy();
     expect(RPC_URL).toMatch(/localhost|127\.0\.0\.1/);
 
     await waitForRpc();
-    await fundAccount(admin.publicKey());
+    admin = await setUpContractAdmin();
     await fundAccount(donor.publicKey());
-
-    try {
-      await initializeContract(admin);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      // Redeploys are rare; an already-initialized contract is fine for the suite.
-      if (!/AlreadyInitialized|already.?init/i.test(msg)) {
-        throw err;
-      }
-    }
   }, 180_000);
 
   it("creates a campaign through lib/soroban submit path", async () => {
@@ -334,21 +339,11 @@ describe.skipIf(!RUN)("contract pause and unpause", () => {
   let campaignId: bigint;
 
   beforeAll(async () => {
-    admin = Keypair.random();
     donor = Keypair.random();
 
     await waitForRpc();
-    await fundAccount(admin.publicKey());
+    admin = await setUpContractAdmin();
     await fundAccount(donor.publicKey());
-
-    try {
-      await initializeContract(admin);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      if (!/AlreadyInitialized|already.?init/i.test(msg)) {
-        throw err;
-      }
-    }
 
     campaignId = await createCampaign(admin, {
       title: "Pause Integration Campaign",
