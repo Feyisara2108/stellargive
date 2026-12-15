@@ -12,7 +12,6 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Address, nativeToScVal } from "@stellar/stellar-sdk";
 import {
   cancelCampaign,
-  claimFunds,
   claimRefund,
   createCampaign,
   donate,
@@ -37,6 +36,22 @@ import {
 
 const RUN = process.env.RUN_LOCAL_STELLAR === "1";
 
+// One admin for the whole file. The contract can only be initialized once, so a second
+// suite that made its own admin would not be the contract's admin and admin-only calls
+// such as pause would fail. Created lazily inside beforeAll: describe.skipIf still
+// evaluates suite bodies, and jsdom's crypto breaks Keypair.random() in the unit run.
+let contractAdmin: Keypair | undefined;
+
+async function setUpContractAdmin(): Promise<Keypair> {
+  if (!contractAdmin) {
+    const admin = Keypair.random();
+    await fundAccount(admin.publicKey());
+    await initializeContract(admin);
+    contractAdmin = admin;
+  }
+  return contractAdmin;
+}
+
 describe.skipIf(!RUN)("local Stellar network integration", () => {
   let admin: Keypair;
   let donor: Keypair;
@@ -46,25 +61,14 @@ describe.skipIf(!RUN)("local Stellar network integration", () => {
     // Keypairs must be created inside beforeAll — `describe.skipIf` still
     // evaluates the suite body during collection, and jsdom's crypto breaks
     // Keypair.random() when the suite is skipped in the default unit run.
-    admin = Keypair.random();
     donor = Keypair.random();
 
     expect(CONTRACT_ID, "NEXT_PUBLIC_CONTRACT_ID must be set").toBeTruthy();
     expect(RPC_URL).toMatch(/localhost|127\.0\.0\.1/);
 
     await waitForRpc();
-    await fundAccount(admin.publicKey());
+    admin = await setUpContractAdmin();
     await fundAccount(donor.publicKey());
-
-    try {
-      await initializeContract(admin);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      // Redeploys are rare; an already-initialized contract is fine for the suite.
-      if (!/AlreadyInitialized|already.?init/i.test(msg)) {
-        throw err;
-      }
-    }
   }, 180_000);
 
   it("creates a campaign through lib/soroban submit path", async () => {
@@ -129,17 +133,16 @@ describe.skipIf(!RUN)("local Stellar network integration", () => {
     expect(cancelled.status).toBe("Cancelled");
   }, 180_000);
 
-  it("pays a funded campaign out through claim_funds", async () => {
+  it("auto-claims a campaign when a donation reaches the target", async () => {
+    // donate() pays out to the beneficiaries in the same transaction once the goal is
+    // reached (see the auto-claim branch in the contract's donate), so the campaign goes
+    // straight to Claimed and claim_funds is never needed for a fully funded campaign.
     const target = 10_000_000n;
     const fundedId = await createCampaign(admin, {
       title: "Claim Integration Campaign",
       targetAmount: target,
     });
     await donate(donor, fundedId, target);
-    expect((await getCampaign(fundedId)).status).toBe("Funded");
-
-    const claimed = await claimFunds(admin, fundedId);
-    expect(claimed).toBe(target);
 
     const after = await getCampaign(fundedId);
     expect(after.status).toBe("Claimed");
@@ -149,9 +152,9 @@ describe.skipIf(!RUN)("local Stellar network integration", () => {
     await new Promise((r) => setTimeout(r, 3000));
     const events = await getEvents(50);
     const claimEvent = events.find(
-      (e) => e.topic === "claimed" && getCampaignId(e) === fundedId.toString(),
+      (e) => e.topic === "autoclaimed" && getCampaignId(e) === fundedId.toString(),
     );
-    expect(claimEvent, "expected a claimed event for the funded campaign").toBeTruthy();
+    expect(claimEvent, "expected an autoclaimed event for the funded campaign").toBeTruthy();
     expect(getEventPayload(claimEvent!)).not.toBeNull();
   }, 180_000);
 
@@ -181,12 +184,13 @@ describe.skipIf(!RUN)("local Stellar network integration", () => {
     const unauthorized = Keypair.random();
     await fundAccount(unauthorized.publicKey());
 
-    const target = 10_000_000n;
+    // Fund it only partly: a full-target donation auto-claims, and claim_funds then
+    // returns AlreadyClaimed before it ever checks who the caller is.
     const fundedId = await createCampaign(admin, {
       title: "Unauthorized Claim Campaign",
-      targetAmount: target,
+      targetAmount: 50_000_000_000n,
     });
-    await donate(donor, fundedId, target);
+    await donate(donor, fundedId, MIN_DONATION_STROOPS);
 
     let error: unknown;
     try {
@@ -208,11 +212,9 @@ describe.skipIf(!RUN)("local Stellar network integration", () => {
       title: "Already Claimed Campaign",
       targetAmount: target,
     });
+    // Reaching the target auto-claims, so the explicit claim below is the second one.
     await donate(donor, fundedId, target);
-    await submitTransactionWithKeypair(admin, "claim_funds", [
-      new Address(admin.publicKey()).toScVal(),
-      nativeToScVal(fundedId, { type: "u64" }),
-    ]);
+    expect((await getCampaign(fundedId)).status).toBe("Claimed");
 
     let error: unknown;
     try {
@@ -243,9 +245,10 @@ describe.skipIf(!RUN)("local Stellar network integration", () => {
       unauthorizedError = err;
     }
     expect(unauthorizedError).toBeDefined();
-    expect(mapTransactionError(unauthorizedError)).toBe(
-      "You are not authorized to perform this action.",
-    );
+    // cancel_campaign gates on the creator's require_auth, which the network rejects
+    // before the contract can return ContractError::Unauthorized.
+    expect(getContractErrorCode(unauthorizedError)).toBeNull();
+    expect((await getCampaign(cancelId)).status).toBe("Active");
 
     // Cancel properly by creator
     await submitTransactionWithKeypair(admin, "cancel_campaign", [
@@ -336,21 +339,11 @@ describe.skipIf(!RUN)("contract pause and unpause", () => {
   let campaignId: bigint;
 
   beforeAll(async () => {
-    admin = Keypair.random();
     donor = Keypair.random();
 
     await waitForRpc();
-    await fundAccount(admin.publicKey());
+    admin = await setUpContractAdmin();
     await fundAccount(donor.publicKey());
-
-    try {
-      await initializeContract(admin);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      if (!/AlreadyInitialized|already.?init/i.test(msg)) {
-        throw err;
-      }
-    }
 
     campaignId = await createCampaign(admin, {
       title: "Pause Integration Campaign",

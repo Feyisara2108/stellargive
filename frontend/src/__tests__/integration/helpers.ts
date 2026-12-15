@@ -17,6 +17,7 @@ import {
   server,
   submitTransactionWithKeypair,
 } from "@/lib/soroban";
+import { CONTRACT_ERROR_CODES, getContractErrorCode } from "@/lib/contractErrors";
 
 export const FRIENDBOT_URL = process.env.FRIENDBOT_URL || "http://localhost:8000/friendbot";
 
@@ -59,10 +60,18 @@ export async function fundAccount(publicKey: string): Promise<void> {
   throw new Error(`Account ${publicKey} not visible on RPC after Friendbot funding`);
 }
 
+/**
+ * Initializes the contract with `admin`. Several suites share one deployed contract,
+ * so a later suite finds it already initialized; that case is treated as success.
+ */
 export async function initializeContract(admin: Keypair): Promise<void> {
-  await submitTransactionWithKeypair(admin, "initialize", [
-    new Address(admin.publicKey()).toScVal(),
-  ]);
+  try {
+    await submitTransactionWithKeypair(admin, "initialize", [
+      new Address(admin.publicKey()).toScVal(),
+    ]);
+  } catch (err) {
+    if (getContractErrorCode(err) !== CONTRACT_ERROR_CODES.AlreadyInitialized) throw err;
+  }
 }
 
 export function buildCreateCampaignArgs(params: {
