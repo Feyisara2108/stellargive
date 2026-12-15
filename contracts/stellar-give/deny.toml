@@ -20,6 +20,7 @@ db-path = "~/.cargo/advisory-db"
 # Keep in sync with .cargo/audit.toml.
 ignore = [
   { id = "RUSTSEC-2026-0387", reason = "crypto-bigint 0.5.5 is pinned by soroban-env-host; fixed upstream in 0.7.6" },
+  { id = "RUSTSEC-2026-0620", reason = "curve25519-dalek 4.x is pinned by soroban-env-host; the AVX-512 x86_64 bug does not affect the wasm contract; fixed upstream in 5.1.0" },
 ]
 
 # ── Licenses ──────────────────────────────────────────────────────────────────
