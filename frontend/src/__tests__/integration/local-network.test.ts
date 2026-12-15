@@ -12,7 +12,6 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Address, nativeToScVal } from "@stellar/stellar-sdk";
 import {
   cancelCampaign,
-  claimFunds,
   claimRefund,
   createCampaign,
   donate,
@@ -129,17 +128,16 @@ describe.skipIf(!RUN)("local Stellar network integration", () => {
     expect(cancelled.status).toBe("Cancelled");
   }, 180_000);
 
-  it("pays a funded campaign out through claim_funds", async () => {
+  it("auto-claims a campaign when a donation reaches the target", async () => {
+    // donate() pays out to the beneficiaries in the same transaction once the goal is
+    // reached (see the auto-claim branch in the contract's donate), so the campaign goes
+    // straight to Claimed and claim_funds is never needed for a fully funded campaign.
     const target = 10_000_000n;
     const fundedId = await createCampaign(admin, {
       title: "Claim Integration Campaign",
       targetAmount: target,
     });
     await donate(donor, fundedId, target);
-    expect((await getCampaign(fundedId)).status).toBe("Funded");
-
-    const claimed = await claimFunds(admin, fundedId);
-    expect(claimed).toBe(target);
 
     const after = await getCampaign(fundedId);
     expect(after.status).toBe("Claimed");
@@ -149,9 +147,9 @@ describe.skipIf(!RUN)("local Stellar network integration", () => {
     await new Promise((r) => setTimeout(r, 3000));
     const events = await getEvents(50);
     const claimEvent = events.find(
-      (e) => e.topic === "claimed" && getCampaignId(e) === fundedId.toString(),
+      (e) => e.topic === "autoclaimed" && getCampaignId(e) === fundedId.toString(),
     );
-    expect(claimEvent, "expected a claimed event for the funded campaign").toBeTruthy();
+    expect(claimEvent, "expected an autoclaimed event for the funded campaign").toBeTruthy();
     expect(getEventPayload(claimEvent!)).not.toBeNull();
   }, 180_000);
 
@@ -181,12 +179,13 @@ describe.skipIf(!RUN)("local Stellar network integration", () => {
     const unauthorized = Keypair.random();
     await fundAccount(unauthorized.publicKey());
 
-    const target = 10_000_000n;
+    // Fund it only partly: a full-target donation auto-claims, and claim_funds then
+    // returns AlreadyClaimed before it ever checks who the caller is.
     const fundedId = await createCampaign(admin, {
       title: "Unauthorized Claim Campaign",
-      targetAmount: target,
+      targetAmount: 50_000_000_000n,
     });
-    await donate(donor, fundedId, target);
+    await donate(donor, fundedId, MIN_DONATION_STROOPS);
 
     let error: unknown;
     try {
@@ -208,11 +207,9 @@ describe.skipIf(!RUN)("local Stellar network integration", () => {
       title: "Already Claimed Campaign",
       targetAmount: target,
     });
+    // Reaching the target auto-claims, so the explicit claim below is the second one.
     await donate(donor, fundedId, target);
-    await submitTransactionWithKeypair(admin, "claim_funds", [
-      new Address(admin.publicKey()).toScVal(),
-      nativeToScVal(fundedId, { type: "u64" }),
-    ]);
+    expect((await getCampaign(fundedId)).status).toBe("Claimed");
 
     let error: unknown;
     try {
@@ -243,9 +240,10 @@ describe.skipIf(!RUN)("local Stellar network integration", () => {
       unauthorizedError = err;
     }
     expect(unauthorizedError).toBeDefined();
-    expect(mapTransactionError(unauthorizedError)).toBe(
-      "You are not authorized to perform this action.",
-    );
+    // cancel_campaign gates on the creator's require_auth, which the network rejects
+    // before the contract can return ContractError::Unauthorized.
+    expect(getContractErrorCode(unauthorizedError)).toBeNull();
+    expect((await getCampaign(cancelId)).status).toBe("Active");
 
     // Cancel properly by creator
     await submitTransactionWithKeypair(admin, "cancel_campaign", [
