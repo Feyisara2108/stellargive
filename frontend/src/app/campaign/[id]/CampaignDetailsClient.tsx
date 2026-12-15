@@ -340,11 +340,34 @@ export function CampaignDetailsClient({
                   </Badge>
                 </div>
 
+                <div className="prose prose-sm dark:prose-invert max-w-none">
+                  <p className="text-foreground leading-relaxed whitespace-pre-wrap break-words">
+                    {campaign.description || "No description provided for this campaign."}
+                  </p>
+                </div>
+
+                <TopDonors campaignId={BigInt(params.id)} decimals={decimals} symbol={symbol} />
+                <CampaignTimeline campaign={campaign} />
+              </div>
+            </div>
+          )}
+          <ErrorBoundary heading="Project updates">
+            <ProjectUpdates campaignId={BigInt(params.id)} />
+          </ErrorBoundary>
+        </div>
+
+        <div className="order-first lg:order-none lg:col-span-1">
+          <div className="space-y-6 lg:sticky lg:top-20">
+            {campaign && (
+              <section
+                aria-label="Funding"
+                className="space-y-5 rounded-xl border bg-card p-5 shadow-sm"
+              >
                 <div className="space-y-2">
                   <div className="flex justify-between items-end">
                     <div className="space-y-1">
                       <p className="text-sm text-muted-foreground">Raised</p>
-                      <p className="text-2xl font-bold">
+                      <p className="font-serif text-3xl font-semibold tracking-tight">
                         {formatTokenAmount(campaign.raised_amount, decimals)} {symbol}
                       </p>
                     </div>
@@ -391,45 +414,40 @@ export function CampaignDetailsClient({
                     }}
                   />
                 )}
-
-                <div className="prose prose-sm dark:prose-invert max-w-none">
-                  <p className="text-foreground leading-relaxed whitespace-pre-wrap break-words">
-                    {campaign.description || "No description provided for this campaign."}
-                  </p>
+                <div className="flex [&_button]:h-11 [&_button]:text-base">
+                  {campaign && (
+                    <DonateModal
+                      campaign={campaign}
+                      open={donateOpen}
+                      onOpenChange={setDonateOpen}
+                      suggestedAmount={donateAmount}
+                    />
+                  )}
                 </div>
-
-                <TopDonors campaignId={BigInt(params.id)} decimals={decimals} symbol={symbol} />
-                <CampaignTimeline campaign={campaign} />
-              </div>
-            </div>
-          )}
-          <ErrorBoundary heading="Project updates">
-            <ProjectUpdates campaignId={BigInt(params.id)} />
-          </ErrorBoundary>
-        </div>
-
-        <div className="lg:col-span-1">
-          <ErrorBoundary heading="Recent donations">
-            <RecentDonations
-              campaignId={BigInt(params.id)}
-              onDonateAgain={
-                campaign?.status === "Active"
-                  ? (amount) => {
-                      setDonateAmount(amount);
-                      setDonateOpen(true);
-                    }
-                  : undefined
-              }
-              onDonate={
-                campaign?.status === "Active"
-                  ? () => {
-                      setDonateAmount(undefined);
-                      setDonateOpen(true);
-                    }
-                  : undefined
-              }
-            />
-          </ErrorBoundary>
+              </section>
+            )}
+            <ErrorBoundary heading="Recent donations">
+              <RecentDonations
+                campaignId={BigInt(params.id)}
+                onDonateAgain={
+                  campaign?.status === "Active"
+                    ? (amount) => {
+                        setDonateAmount(amount);
+                        setDonateOpen(true);
+                      }
+                    : undefined
+                }
+                onDonate={
+                  campaign?.status === "Active"
+                    ? () => {
+                        setDonateAmount(undefined);
+                        setDonateOpen(true);
+                      }
+                    : undefined
+                }
+              />
+            </ErrorBoundary>
+          </div>
         </div>
       </div>
 
@@ -503,18 +521,6 @@ export function CampaignDetailsClient({
           </DialogFooter>
         </DialogContent>
       </Dialog>
-
-      {/* Donate modal (controlled). Always mounted when a campaign is loaded: it hides
-          itself unless Active, but keeps the success dialog alive if this donation
-          is the one that flips the campaign to Funded. */}
-      {campaign && (
-        <DonateModal
-          campaign={campaign}
-          open={donateOpen}
-          onOpenChange={setDonateOpen}
-          suggestedAmount={donateAmount}
-        />
-      )}
 
       {/* Sticky mobile CTA */}
       {campaign?.status === "Active" && (
