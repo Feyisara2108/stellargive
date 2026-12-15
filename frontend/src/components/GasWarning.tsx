@@ -80,7 +80,7 @@ function FeeBreakdownPopover({ totalStroops }: { totalStroops: number }) {
           id={panelId}
           role="dialog"
           aria-label="Fee breakdown"
-          className="absolute left-0 top-6 z-20 w-64 rounded-lg border border-blue-200 bg-white p-3 text-xs text-slate-800 shadow-lg dark:border-blue-800 dark:bg-slate-900 dark:text-slate-200"
+          className="absolute left-0 top-6 z-20 w-64 rounded-lg border border-border bg-popover p-3 text-xs text-popover-foreground shadow-lg"
         >
           <dl className="space-y-1">
             <div className="flex justify-between gap-2">
@@ -218,14 +218,14 @@ export function GasWarning({
     return (
       <div
         role="status"
-        className="rounded-lg border border-blue-200 bg-blue-50 dark:border-blue-800 dark:bg-blue-950/30 p-3 text-sm text-blue-800 dark:text-blue-300"
+        className="rounded-lg border border-primary/30 bg-primary/5 p-3 text-sm text-primary"
       >
         <p className="font-medium">
           Estimated network fee:{" "}
           <span className="font-mono">{formatFeeXlm(estimatedFeeStroops)} XLM</span>
           <FeeBreakdownPopover totalStroops={estimatedFeeStroops} />
         </p>
-        <p className="mt-0.5 text-xs text-blue-600 dark:text-blue-400">
+        <p className="mt-0.5 text-xs text-primary/80">
           Approximate fee charged by the Stellar network to process your transaction.
         </p>
       </div>

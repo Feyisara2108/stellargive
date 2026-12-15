@@ -35,13 +35,13 @@ export const EVENT_TYPES: Record<
     label: "Created",
     description: "A new campaign was launched.",
     Icon: Megaphone,
-    accent: "bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300",
+    accent: "bg-primary/10 text-primary",
   },
   claimed: {
     label: "Claimed",
     description: "The beneficiary claimed the raised funds.",
     Icon: Trophy,
-    accent: "bg-purple-100 text-purple-800 dark:bg-purple-950 dark:text-purple-300",
+    accent: "bg-warm/10 text-warm",
   },
 };
 

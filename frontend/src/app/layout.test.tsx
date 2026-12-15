@@ -8,6 +8,7 @@ import RootLayout, { metadata } from "./layout";
 // stable className string back.
 vi.mock("next/font/google", () => ({
   Inter: () => ({ className: "inter-mock" }),
+  Newsreader: () => ({ variable: "serif-mock" }),
 }));
 
 // RootLayout pulls in the full provider tree (wallet, query client, theme,

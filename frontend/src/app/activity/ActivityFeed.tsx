@@ -36,8 +36,8 @@ function useActivityData(event: SorobanEvent) {
       `Ledger ${ledger}`
     );
 
-  let icon = <Megaphone className="w-4 h-4 text-blue-500" />;
-  let iconBg = "bg-blue-500/10";
+  let icon = <Megaphone className="w-4 h-4 text-primary" />;
+  let iconBg = "bg-primary/10";
   let label = event?.topic ?? MISSING_FIELD;
   let body: React.ReactNode = null;
 
@@ -77,8 +77,8 @@ function useActivityData(event: SorobanEvent) {
     );
   } else if (claim) {
     const { beneficiary } = claim;
-    icon = <Trophy className="w-4 h-4 text-purple-500" />;
-    iconBg = "bg-purple-500/10";
+    icon = <Trophy className="w-4 h-4 text-warm" />;
+    iconBg = "bg-warm/10";
     label = "Claimed";
     body = (
       <>
