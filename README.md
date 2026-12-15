@@ -187,7 +187,7 @@ The frontend can be deployed to production using the pre-built Docker image from
 
 - **Coverage reporting:** Tests for Rust (`cargo tarpaulin`) and Frontend (`vitest --coverage`) are run in CI.
 - **Codecov dashboard:** Test coverage metrics are automatically uploaded to Codecov for both frontend and contract.
-- **WASM optimization:** Contract builds are strictly validated to ensure optimized `.wasm` size remains within the 50KB (51,200-byte) budget.
+- **WASM optimization:** Contract builds are strictly validated to ensure optimized `.wasm` size remains within the 56KB (57,344-byte) budget.
 - **Local Soroban node:** We support local-first Soroban development using `stellar/quickstart:testing`. Run `docker compose up -d` to start a standalone node (RPC on port 8000 at `http://localhost:8000/rpc`; Friendbot on port 8001 at `http://localhost:8001/friendbot`).
 - **Dependabot maintenance:** Weekly dependency updates are enabled for both Cargo (contracts) and NPM (frontend) dependencies.
 - **Branch protection:** The `main` branch is protected by mandatory status checks (`Contract CI`, `Lint & Format`, `CI`, `Dependency Audit`). Admins/owners can bypass checks in emergencies. See [Branch Protection Guide](./docs/branch-protection.md) or run `bash scripts/apply-branch-protection.sh` to apply.
