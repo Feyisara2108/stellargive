@@ -75,9 +75,12 @@ export function ExploreFilters({
   };
 
   return (
-    <>
+    <section
+      aria-label="Campaign filters"
+      className="space-y-4 rounded-xl border bg-card p-4 shadow-sm sm:p-5"
+    >
       <div className="flex flex-wrap items-end gap-3">
-        <div className="relative flex-1 min-w-[200px] max-w-sm">
+        <div className="relative flex-1 min-w-[220px] max-w-md">
           <label htmlFor="explore-search" className="sr-only">
             Search campaigns
           </label>
@@ -93,13 +96,6 @@ export function ExploreFilters({
             placeholder="Search by title or creator, category, description"
             autoComplete="off"
             className="pl-9"
-          />
-        </div>
-        <div className="w-full sm:w-auto min-w-[160px]">
-          <CategorySelector
-            value={categoryFilter}
-            onChange={setCategoryFilter}
-            counts={categoryCounts}
           />
         </div>
         <div className="w-full sm:w-auto min-w-[160px]">
@@ -144,23 +140,13 @@ export function ExploreFilters({
       </div>
 
       <div>
-        <button
-          type="button"
-          onClick={() => setSavedOnly((v) => !v)}
-          aria-pressed={savedOnly}
-          className={`inline-flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
-            savedOnly
-              ? "border-primary bg-primary text-primary-foreground"
-              : "border-border text-muted-foreground hover:text-foreground"
-          }`}
-        >
-          <Bookmark
-            className="h-4 w-4"
-            fill={savedOnly ? "currentColor" : "none"}
-            aria-hidden="true"
+        <div className="w-full">
+          <CategorySelector
+            value={categoryFilter}
+            onChange={setCategoryFilter}
+            counts={categoryCounts}
           />
-          Saved{bookmarkCount > 0 ? ` (${bookmarkCount})` : ""}
-        </button>
+        </div>
       </div>
 
       {/* Tag filter chips (#848) — only shown when campaigns carry tags */}
@@ -197,41 +183,61 @@ export function ExploreFilters({
         </div>
       )}
 
-      {/* Status filters — proper ARIA tab pattern with roving tabIndex */}
-      <div
-        role="tablist"
-        aria-label="Campaign status filters"
-        className="flex flex-wrap gap-2 items-center"
-      >
-        {STATUS_TABS.map((tab, i) => {
-          const isSelected = statusFilter === tab.value;
-          return (
-            <button
-              key={tab.value}
-              id={tab.id}
-              ref={(el) => {
-                tabRefs.current[i] = el;
-              }}
-              role="tab"
-              aria-selected={isSelected}
-              aria-controls={RESULTS_PANEL_ID}
-              tabIndex={isSelected ? 0 : -1}
-              onClick={() => setStatusFilter(tab.value)}
-              onKeyDown={(e) => handleTabKeyDown(e, i)}
-              className="focus:outline-none focus-visible:outline-none ring-offset-background focus:ring-2 focus:ring-primary focus:ring-offset-2 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 rounded transition-all"
-            >
-              <CampaignStatusBadge
-                status={tab.badgeStatus}
-                className={`text-sm px-4 py-1.5 transition-opacity ${
-                  isSelected
-                    ? "ring-2 ring-primary ring-offset-2 opacity-100"
-                    : "opacity-60 hover:opacity-100"
-                }`}
-              />
-            </button>
-          );
-        })}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
+        <button
+          type="button"
+          onClick={() => setSavedOnly((v) => !v)}
+          aria-pressed={savedOnly}
+          className={`inline-flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+            savedOnly
+              ? "border-primary bg-primary text-primary-foreground"
+              : "border-border text-muted-foreground hover:text-foreground"
+          }`}
+        >
+          <Bookmark
+            className="h-4 w-4"
+            fill={savedOnly ? "currentColor" : "none"}
+            aria-hidden="true"
+          />
+          Saved{bookmarkCount > 0 ? ` (${bookmarkCount})` : ""}
+        </button>
+
+        {/* Status filters — proper ARIA tab pattern with roving tabIndex */}
+        <div
+          role="tablist"
+          aria-label="Campaign status filters"
+          className="flex flex-wrap gap-2 items-center"
+        >
+          {STATUS_TABS.map((tab, i) => {
+            const isSelected = statusFilter === tab.value;
+            return (
+              <button
+                key={tab.value}
+                id={tab.id}
+                ref={(el) => {
+                  tabRefs.current[i] = el;
+                }}
+                role="tab"
+                aria-selected={isSelected}
+                aria-controls={RESULTS_PANEL_ID}
+                tabIndex={isSelected ? 0 : -1}
+                onClick={() => setStatusFilter(tab.value)}
+                onKeyDown={(e) => handleTabKeyDown(e, i)}
+                className="focus:outline-none focus-visible:outline-none ring-offset-background focus:ring-2 focus:ring-primary focus:ring-offset-2 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 rounded transition-all"
+              >
+                <CampaignStatusBadge
+                  status={tab.badgeStatus}
+                  className={`text-sm px-4 py-1.5 transition-opacity ${
+                    isSelected
+                      ? "ring-2 ring-primary ring-offset-2 opacity-100"
+                      : "opacity-60 hover:opacity-100"
+                  }`}
+                />
+              </button>
+            );
+          })}
+        </div>
       </div>
-    </>
+    </section>
   );
 }
