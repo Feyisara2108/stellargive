@@ -95,7 +95,7 @@ pre-gzip), each a measured baseline plus ~25%:
   chunk is the largest at ~710 KiB).
 
 `lighthouserc.js` caps compressed script transfer at 700 KB per audited page, and
-the Performance workflow caps the total of all emitted JS at 3.25 MB.
+the Performance workflow caps the total of all emitted JS at 4 MB.
 
 - **Run the analyzer locally**:
 
