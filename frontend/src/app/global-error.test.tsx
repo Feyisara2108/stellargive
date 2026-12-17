@@ -2,12 +2,6 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import GlobalError from "./global-error";
 
-// Sentry is imported as a side-effect by global-error; stub it so no network
-// calls escape under test.
-vi.mock("@sentry/nextjs", () => ({
-  captureException: vi.fn(),
-}));
-
 function makeError(message = "Root layout crashed"): Error & { digest?: string } {
   return new Error(message) as Error & { digest?: string };
 }

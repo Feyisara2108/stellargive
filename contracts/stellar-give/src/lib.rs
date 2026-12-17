@@ -54,8 +54,7 @@ pub struct DonationEvent {
     pub campaign_id: u64,
     pub donor: Address,
     pub amount: i128,
-    /// Cumulative amount raised by the campaign immediately after this donation,
-    /// before any settlement or auto-claim resets the stored balance.
+    /// Total raised immediately after this donation, in stroops.
     pub total_raised: i128,
     pub accepted_token: Address,
     pub comment: Option<String>,
@@ -104,13 +103,10 @@ pub struct Campaign {
     pub creator: Address,
     pub beneficiaries: Vec<(Address, u32)>,
     pub title: String,
-    /// Optional long-form description for donor context and discoverability.
-    /// Stored in Persistent storage; each additional character costs ~8 bytes
-    /// of ledger entry space, so we cap at 500 chars to bound storage growth.
+    /// Optional description, at most 500 characters.
     pub description: String,
     pub metadata_uri: String,
-    /// Browsing category for discoverability (e.g., `medical`, `food`, `shelter`, `education`, `relief`, `other`).
-    /// Best practice: use stable predefined symbols to allow for reliable frontend filtering.
+    /// Browsing category, such as `medical` or `food`.
     pub category: Symbol,
     pub target_amount: i128,
     pub raised_amount: i128,
@@ -155,8 +151,7 @@ pub enum ContractError {
     ExceedsDonorCap = 18,
     InvalidMetadataUri = 19,
     MetadataUriTooLong = 20,
-    /// Reserved: not currently returned by any entry point. Kept so that error
-    /// code numbering stays stable for clients that map code 21.
+    /// Reserved. Not returned; code 21 stays stable for clients.
     InvalidUrl = 21,
     ArithmeticError = 22,
     LimitExceeded = 23,
@@ -168,9 +163,7 @@ pub enum ContractError {
     InvalidCategory = 30,
     CommentTooLong = 29,
     NotWhitelisted = 31,
-    /// Campaign description exceeds the 500-character limit.
-    /// Each character occupies ~8 bytes of Persistent ledger storage, so the
-    /// cap bounds worst-case storage cost per campaign to ~4 KB.
+    /// Campaign description exceeds 500 characters.
     DescriptionTooLong = 32,
     /// Contract is paused by an admin.
     ContractPaused = 33,
@@ -630,20 +623,51 @@ fn distribute_funds(
     Ok(())
 }
 
+/// Shared settlement for `refund` and `claim_refund`.
+/// Zeroes the contribution and writes the campaign before the transfer.
+/// `topic_with_id` publishes `(refund, campaign_id)` instead of `(refund,)`.
+fn settle_refund(
+    env: &Env,
+    campaign: &mut Campaign,
+    donor: &Address,
+    topic_with_id: bool,
+) -> Result<i128, ContractError> {
+    let amount = read_donor_contribution(env, campaign.id, donor);
+    if amount <= 0 {
+        return Err(ContractError::NothingToRefund);
+    }
+
+    write_donor_contribution(env, campaign.id, donor, 0);
+    campaign.raised_amount = campaign
+        .raised_amount
+        .checked_sub(amount)
+        .ok_or(ContractError::ArithmeticError)?;
+    write_campaign(env, campaign);
+
+    if token::Client::new(env, &campaign.accepted_token)
+        .try_transfer(&env.current_contract_address(), donor, &amount)
+        .is_err()
+    {
+        return Err(ContractError::RefundTransferFailed);
+    }
+
+    let event = RefundEvent {
+        campaign_id: campaign.id,
+        donor: donor.clone(),
+        amount,
+    };
+    if topic_with_id {
+        env.events()
+            .publish((symbol_short!("refund"), campaign.id), event);
+    } else {
+        env.events().publish((symbol_short!("refund"),), event);
+    }
+    Ok(amount)
+}
+
 #[contractimpl]
 impl StellarGiveContract {
-    /// One-shot initializer. Sets the platform admin address that receives
-    /// the fee portion of every successful claim. Must be called before any
-    /// `claim_funds` invocation.
-    ///
-    /// # Arguments
-    /// * `admin` - Platform admin address.
-    ///
-    /// # Returns
-    /// `Ok(())` on success.
-    ///
-    /// # Errors
-    /// * `ContractError::AlreadyInitialized` if already initialized.
+    /// Sets the platform admin that receives the fee on a successful claim. See docs/CONTRACT_API.md.
     pub fn initialize(env: Env, admin: Address) -> Result<(), ContractError> {
         if env.storage().persistent().has(&admin_key()) {
             return Err(ContractError::AlreadyInitialized);
@@ -655,60 +679,17 @@ impl StellarGiveContract {
         Ok(())
     }
 
-    /// Pauses the contract. Only callable by the platform admin.
-    /// While paused, all state-mutating functions (create_campaign, donate,
-    /// cancel_campaign, claim_funds, add_update, refund, add_to_whitelist) will return `ContractPaused`.
-    ///
-    /// # Arguments
-    /// None (aside from `env`).
-    ///
-    /// # Returns
-    /// `Ok(())` on success.
-    ///
-    /// # Errors
-    /// * `ContractError::NotInitialized` if the platform admin is not initialized.
+    /// Pauses state-changing entry points. Only the platform admin can call this. See docs/CONTRACT_API.md.
     pub fn pause(env: Env) -> Result<(), ContractError> {
         set_paused(&env, true)
     }
 
-    /// Unpauses the contract. Only callable by the platform admin.
-    ///
-    /// # Arguments
-    /// None (aside from `env`).
-    ///
-    /// # Returns
-    /// `Ok(())` on success.
-    ///
-    /// # Errors
-    /// * `ContractError::NotInitialized` if the platform admin is not initialized.
+    /// Resumes state-changing entry points. Only the platform admin can call this. See docs/CONTRACT_API.md.
     pub fn unpause(env: Env) -> Result<(), ContractError> {
         set_paused(&env, false)
     }
 
-    /// Creates a new fundraising campaign.
-    ///
-    /// # Arguments
-    /// * `creator` - Address creating the campaign. Must be authenticated.
-    /// * `beneficiaries` - Vec of `(Address, u32)` share recipients summing to `10_000` basis points.
-    /// * `title` - Campaign title. Must not be empty.
-    /// * `category` - Lowercase browsing category. Prefer stable symbols like
-    ///   `medical`, `food`, `shelter`, `education`, `relief`, or `other`.
-    /// * `target_amount` - Funding goal in stroops. Must be positive.
-    /// * `deadline` - Unix timestamp after which donations are no longer accepted. Validated against the ledger time source (`env.ledger().timestamp()`).
-    /// * `accepted_token` - Token contract address. Must implement the Soroban token interface.
-    ///
-    /// # Errors
-    /// * `NotInitialized` if the contract has not been initialized with an admin.
-    /// * `InvalidToken` if `accepted_token` does not implement `decimals()` and `symbol()`.
-    /// * `CreationFeeTransferFailed` if transferring the creation fee to the admin fails.
-    /// * `InvalidBeneficiary` if any beneficiary matches the contract address.
-    ///
-    /// # Returns
-    /// `Ok(u64)` with the unique ID of the created campaign.
-    /// * `InvalidAmount` if `max_per_donor` is `Some(cap)` with `cap < MIN_DONATION`.
-    ///   Checked before the creation fee transfer.
-    /// * `LimitExceeded` if there are more than `MAX_BENEFICIARIES` beneficiaries.
-    /// * `InvalidShares` if any beneficiary share is 0 or the shares do not sum to `10_000`.
+    /// Creates a fundraising campaign and returns its id. See docs/CONTRACT_API.md.
     #[allow(clippy::too_many_arguments)]
     pub fn create_campaign(
         env: Env,
@@ -850,28 +831,7 @@ impl StellarGiveContract {
         Ok(id)
     }
 
-    /// Donates accepted tokens to an active campaign.
-    ///
-    /// # Arguments
-    /// * `donor` - Address providing the donation. Must be authenticated.
-    /// * `campaign_id` - ID of the campaign to donate to.
-    /// * `amount` - Donation amount in stroops. Must be >= `MIN_DONATION`.
-    /// * `is_anonymous` - Whether to obscure the donor address in public events.
-    /// * `comment` - Optional donor comment.
-    ///
-    /// # Returns
-    /// `Ok(())` on success.
-    ///
-    /// # Errors
-    /// * `ContractError::ContractPaused` if the contract is paused.
-    /// * `ContractError::InvalidAmount` if amount is below `MIN_DONATION`.
-    /// * `ContractError::CommentTooLong` if comment exceeds `MAX_COMMENT_LEN`.
-    /// * `ContractError::ReentrancyDetected` if a reentrant call is detected.
-    /// * `ContractError::CampaignNotFound` if the campaign ID does not exist.
-    /// * `ContractError::CampaignNotActive` if the campaign is not active.
-    /// * `ContractError::NotWhitelisted` if the campaign is private and the donor is not whitelisted.
-    /// * `ContractError::ExceedsDonorCap` if donation exceeds the donor cap.
-    /// * `ContractError::TokenTransferFailed` if token transfer from donor fails.
+    /// Donates accepted tokens to an active campaign. See docs/CONTRACT_API.md.
     pub fn donate(
         env: Env,
         donor: Address,
@@ -1013,21 +973,7 @@ impl StellarGiveContract {
         result
     }
 
-    /// Cancels an Active campaign at any time before it is funded or expired.
-    ///
-    /// Donors may subsequently reclaim their contributions using `claim_refund`.
-    /// Requires authorization from the campaign creator. Emits a `CancelledEvent`.
-    ///
-    /// # Arguments
-    /// * `id` - ID of the campaign to cancel.
-    ///
-    /// # Returns
-    /// `Ok(())` on successful cancellation.
-    ///
-    /// # Errors
-    /// * `ContractError::ContractPaused` if the contract is paused.
-    /// * `ContractError::CampaignNotFound` if no campaign exists with the given ID.
-    /// * `ContractError::CampaignNotActive` if the campaign is already funded, expired, or cancelled.
+    /// Cancels an active campaign so donors can reclaim funds. See docs/CONTRACT_API.md.
     pub fn cancel_campaign(env: Env, id: u64) -> Result<(), ContractError> {
         ensure_not_paused(&env)?;
         let mut campaign = read_campaign(&env, id)?;
@@ -1054,25 +1000,7 @@ impl StellarGiveContract {
         Ok(())
     }
 
-    /// Refunds a donor's recorded contribution to a cancelled campaign.
-    ///
-    /// Returns the donor's exact contribution (in stroops) and zeroes their
-    /// recorded balance so a refund cannot be claimed twice. The campaign's
-    /// `raised_amount` is decremented by the refunded amount.
-    ///
-    /// # Arguments
-    /// * `donor` - Address reclaiming its contribution. Must authorize the call.
-    /// * `campaign_id` - ID of the cancelled campaign.
-    ///
-    /// # Returns
-    /// `Ok(amount)` with the refunded amount in stroops.
-    ///
-    /// # Errors
-    /// * `ContractError::CampaignNotFound` if no campaign exists with the given ID.
-    /// * `ContractError::CampaignNotCancelled` if the campaign is not in Cancelled status.
-    /// * `ContractError::NothingToRefund` if the donor has no recorded contribution.
-    /// * `ContractError::RefundTransferFailed` if the token transfer back to the donor fails.
-    /// * `ContractError::ArithmeticError` if amount subtraction overflows.
+    /// Refunds a donor's contribution to a cancelled campaign. See docs/CONTRACT_API.md.
     pub fn claim_refund(env: Env, donor: Address, campaign_id: u64) -> Result<i128, ContractError> {
         extend_instance_ttl(&env);
         donor.require_auth();
@@ -1082,65 +1010,20 @@ impl StellarGiveContract {
             return Err(ContractError::CampaignNotCancelled);
         }
 
-        let amount = read_donor_contribution(&env, campaign_id, &donor);
-        if amount <= 0 {
+        // Reject an empty contribution before taking the lock, so this path
+        // still returns NothingToRefund instead of a lock error.
+        if read_donor_contribution(&env, campaign_id, &donor) <= 0 {
             return Err(ContractError::NothingToRefund);
         }
 
         enter_lock(&env)?;
-        let result = (|| {
-            // Zero the recorded contribution before transferring to prevent a
-            // reentrant or repeated refund.
-            write_donor_contribution(&env, campaign_id, &donor, 0);
-            campaign.raised_amount = campaign
-                .raised_amount
-                .checked_sub(amount)
-                .ok_or(ContractError::ArithmeticError)?;
-            write_campaign(&env, &campaign);
-
-            if token::Client::new(&env, &campaign.accepted_token)
-                .try_transfer(&env.current_contract_address(), &donor, &amount)
-                .is_err()
-            {
-                return Err(ContractError::RefundTransferFailed);
-            }
-
-            env.events().publish(
-                (symbol_short!("refund"), campaign_id),
-                RefundEvent {
-                    campaign_id,
-                    donor: donor.clone(),
-                    amount,
-                },
-            );
-
-            Ok(amount)
-        })();
+        let result = settle_refund(&env, &mut campaign, &donor, true);
 
         exit_lock(&env);
         result
     }
 
-    /// Claims raised funds for a campaign and distributes them to beneficiaries.
-    ///
-    /// Net proceeds (after 1% platform fee) are split proportionally among
-    /// beneficiaries according to their basis-point shares. The first beneficiary
-    /// absorbs any rounding dust so that `fee + Σpayouts == raised_amount` exactly.
-    ///
-    /// # Arguments
-    /// * `beneficiary` - Address requesting payout. Must be the creator or a beneficiary.
-    /// * `campaign_id` - ID of the campaign to claim.
-    ///
-    /// # Returns
-    /// `Ok(gross_amount)` with the total settled amount in stroops.
-    ///
-    /// # Errors
-    /// * `ContractError::ContractPaused` if the contract is paused.
-    /// * `ContractError::CampaignNotFound` if no campaign exists with the given ID.
-    /// * `ContractError::AlreadyClaimed` if funds have already been claimed.
-    /// * `ContractError::Unauthorized` if the caller is neither creator nor beneficiary.
-    /// * `ContractError::ClaimNotAllowed` if cancelled or still active.
-    /// * `ContractError::NothingToClaim` if the raised amount is zero.
+    /// Claims raised funds and splits them across beneficiaries. See docs/CONTRACT_API.md.
     pub fn claim_funds(
         env: Env,
         beneficiary: Address,
@@ -1216,29 +1099,7 @@ impl StellarGiveContract {
         result
     }
 
-    /// Refunds a donor's contribution when a campaign expires without meeting its target.
-    ///
-    /// # Arguments
-    /// * `campaign_id` - ID of the expired campaign.
-    /// * `donor` - Address reclaiming its contribution. Must authorize the call.
-    ///
-    /// # Errors
-    /// * `ContractPaused` if the contract is paused.
-    /// * `CampaignNotFound` if `campaign_id` does not exist.
-    /// * `RefundNotAllowed` if the campaign is not expired or met its target.
-    /// * `NothingToRefund` if the donor has no recorded contribution.
-    /// * `RefundTransferFailed` if transferring tokens from escrow to the donor fails.
-    /// * `ArithmeticError` if subtracting the refunded amount underflows.
-    /// * `donor` - Address of the donor requesting a refund. Must be authenticated.
-    ///
-    /// # Returns
-    /// `Ok(())` on successful refund.
-    ///
-    /// # Errors
-    /// * `ContractError::ContractPaused` if the contract is paused.
-    /// * `ContractError::CampaignNotFound` if the campaign does not exist.
-    /// * `ContractError::RefundNotAllowed` if the campaign is not expired or if the target was met.
-    /// * `ContractError::NothingToClaim` if the donor has no recorded contribution.
+    /// Refunds a donor when a campaign expires below its target. See docs/CONTRACT_API.md.
     pub fn refund(env: Env, campaign_id: u64, donor: Address) -> Result<(), ContractError> {
         ensure_not_paused(&env)?;
         donor.require_auth();
@@ -1255,37 +1116,7 @@ impl StellarGiveContract {
                 return Err(ContractError::RefundNotAllowed);
             }
 
-            let donated = read_donor_contribution(&env, campaign_id, &donor);
-            if donated <= 0 {
-                return Err(ContractError::NothingToRefund);
-            }
-
-            // Reset donor contribution and update campaign total before transfer
-            // so reentrancy is prevented and state is consistent.
-            write_donor_contribution(&env, campaign_id, &donor, 0);
-            campaign.raised_amount = campaign
-                .raised_amount
-                .checked_sub(donated)
-                .ok_or(ContractError::ArithmeticError)?;
-            write_campaign(&env, &campaign);
-
-            // Transfer exact donated amount back to the donor.
-            if token::Client::new(&env, &campaign.accepted_token)
-                .try_transfer(&env.current_contract_address(), &donor, &donated)
-                .is_err()
-            {
-                return Err(ContractError::RefundTransferFailed);
-            }
-
-            env.events().publish(
-                (symbol_short!("refund"),),
-                RefundEvent {
-                    campaign_id,
-                    donor,
-                    amount: donated,
-                },
-            );
-
+            settle_refund(&env, &mut campaign, &donor, false)?;
             Ok(())
         })();
 
@@ -1293,19 +1124,7 @@ impl StellarGiveContract {
         result
     }
 
-    /// Upgrades the contract WASM bytecode to a new version.
-    ///
-    /// Requires authorization from the contract owner. Emits an `Upgraded` event
-    /// containing the new WASM hash.
-    ///
-    /// # Arguments
-    /// * `new_wasm_hash` - The 32-byte hash of the new contract WASM code installed on the network.
-    ///
-    /// # Returns
-    /// `Ok(())` on successful upgrade.
-    ///
-    /// # Errors
-    /// * `ContractError::NotInitialized` if the contract owner is not initialized.
+    /// Replaces the contract WASM. Only the owner can call this. See docs/CONTRACT_API.md.
     pub fn upgrade(env: Env, new_wasm_hash: soroban_sdk::BytesN<32>) -> Result<(), ContractError> {
         extend_instance_ttl(&env);
         let owner = read_owner(&env)?;
@@ -1317,35 +1136,12 @@ impl StellarGiveContract {
         Ok(())
     }
 
-    /// Retrieves the current owner address of the contract.
-    ///
-    /// This is a read-only query requiring no authorization.
-    ///
-    /// # Arguments
-    /// None (aside from `env`).
-    ///
-    /// # Returns
-    /// `Ok(Address)` containing the owner address.
-    ///
-    /// # Errors
-    /// * `ContractError::NotInitialized` if the contract owner is not initialized.
+    /// Returns the current contract owner. See docs/CONTRACT_API.md.
     pub fn get_owner(env: Env) -> Result<Address, ContractError> {
         read_owner(&env)
     }
 
-    /// Transfers ownership of the contract to a new address.
-    ///
-    /// Requires authorization from the current contract owner. Emits an `OwnerSet`
-    /// event with the new owner address.
-    ///
-    /// # Arguments
-    /// * `new_owner` - Address to receive contract ownership.
-    ///
-    /// # Returns
-    /// `Ok(())` on successful ownership transfer.
-    ///
-    /// # Errors
-    /// * `ContractError::NotInitialized` if the contract owner is not initialized.
+    /// Transfers contract ownership to a new address. See docs/CONTRACT_API.md.
     pub fn set_owner(env: Env, new_owner: Address) -> Result<(), ContractError> {
         extend_instance_ttl(&env);
         let owner = read_owner(&env)?;
@@ -1356,20 +1152,7 @@ impl StellarGiveContract {
         Ok(())
     }
 
-    /// Retrieves all campaigns created by a specific address.
-    ///
-    /// Scans all campaign IDs sequentially from 1 up to the current counter,
-    /// returning all matching records with dynamic status derivation based on the
-    /// current ledger timestamp.
-    ///
-    /// # Arguments
-    /// * `creator` - Address of the campaign creator.
-    ///
-    /// # Returns
-    /// `Vec<Campaign>` containing all campaigns created by `creator`.
-    ///
-    /// # Errors
-    /// This function is infallible and returns an empty vector if no campaigns are found.
+    /// Returns every campaign created by an address. See docs/CONTRACT_API.md.
     pub fn get_campaigns_by_creator(env: Env, creator: Address) -> Vec<Campaign> {
         let mut result = Vec::new(&env);
         let next_id = read_next_id(&env);
@@ -1384,10 +1167,7 @@ impl StellarGiveContract {
         result
     }
 
-    /// Returns a paged slice of campaigns ordered by ascending ID with derived status.
-    ///
-    /// The `limit` parameter is clamped to a maximum of 20. If `offset` places the
-    /// start beyond the last campaign ID, an empty `Vec` is returned without panic.
+    /// Returns a page of campaigns ordered by ascending id. See docs/CONTRACT_API.md.
     pub fn get_campaigns_paged(env: Env, offset: u64, limit: u32) -> Vec<Campaign> {
         let clamped_limit = limit.min(20);
         let mut result = Vec::new(&env);
@@ -1414,19 +1194,7 @@ impl StellarGiveContract {
         result
     }
 
-    /// Retrieves multiple campaigns by their IDs in a single batch call.
-    ///
-    /// Accepts up to 50 campaign IDs. For each ID in the input list, the returned
-    /// vector contains `Some(Campaign)` if found or `None` if not found.
-    ///
-    /// # Arguments
-    /// * `ids` - Vec of campaign IDs to retrieve (maximum 50 IDs).
-    ///
-    /// # Returns
-    /// `Ok(Vec<Option<Campaign>>)` matching the order of input `ids`.
-    ///
-    /// # Errors
-    /// * `ContractError::LimitExceeded` if `ids.len()` exceeds 50.
+    /// Returns campaigns for a batch of ids. See docs/CONTRACT_API.md.
     pub fn get_campaigns(env: Env, ids: Vec<u64>) -> Result<Vec<Option<Campaign>>, ContractError> {
         if ids.len() > 50 {
             return Err(ContractError::LimitExceeded);
@@ -1439,48 +1207,18 @@ impl StellarGiveContract {
         Ok(result)
     }
 
-    /// Returns the current state of a campaign with a derived status.
-    ///
-    /// # Arguments
-    /// * `campaign_id` - ID of the campaign to retrieve.
-    ///
-    /// # Returns
-    /// `Ok(Campaign)` containing the campaign details.
-    ///
-    /// # Errors
-    /// * `ContractError::CampaignNotFound` if no campaign exists with the given ID.
+    /// Returns one campaign with its derived status. See docs/CONTRACT_API.md.
     pub fn get_campaign(env: Env, campaign_id: u64) -> Result<Campaign, ContractError> {
         campaign_view(&env, campaign_id, env.ledger().timestamp())
     }
 
-    /// Returns the total number of campaigns ever created.
-    ///
-    /// This value is derived from the NEXT_ID storage key and reflects all campaigns
-    /// created, including expired or cancelled campaigns.
-    ///
-    /// # Arguments
-    /// None (aside from `env`).
-    ///
-    /// # Returns
-    /// `u64` total count of campaigns created.
-    ///
-    /// # Errors
-    /// This function is infallible.
+    /// Returns how many campaigns have been created. See docs/CONTRACT_API.md.
     pub fn get_total_campaigns(env: Env) -> u64 {
         let next_id = read_next_id(&env);
         next_id.saturating_sub(1)
     }
 
-    /// Returns the top 5 donors for a campaign sorted by donated amount.
-    ///
-    /// # Arguments
-    /// * `campaign_id` - ID of the campaign.
-    ///
-    /// # Returns
-    /// `Ok(Vec<(Address, i128)>)` containing top donors and amounts.
-    ///
-    /// # Errors
-    /// * `ContractError::CampaignNotFound` if no campaign exists with the given ID.
+    /// Returns the top donors for a campaign. See docs/CONTRACT_API.md.
     pub fn get_top_donors(
         env: Env,
         campaign_id: u64,
@@ -1489,19 +1227,7 @@ impl StellarGiveContract {
         Ok(read_top_donors(&env, campaign_id))
     }
 
-    /// Returns the time remaining until the campaign deadline in seconds.
-    ///
-    /// Returns 0 if the deadline has passed, otherwise returns the number of seconds
-    /// until the deadline. This is a read-only function that requires no authentication.
-    ///
-    /// # Arguments
-    /// * `campaign_id` - ID of the campaign.
-    ///
-    /// # Returns
-    /// `Ok(u64)` seconds remaining until deadline.
-    ///
-    /// # Errors
-    /// * `ContractError::CampaignNotFound` if no campaign exists with the given ID.
+    /// Returns the seconds remaining until a campaign deadline. See docs/CONTRACT_API.md.
     pub fn get_time_left(env: Env, campaign_id: u64) -> Result<u64, ContractError> {
         let campaign = read_campaign(&env, campaign_id)?;
         let now = env.ledger().timestamp();
@@ -1509,7 +1235,7 @@ impl StellarGiveContract {
         Ok(campaign.deadline.saturating_sub(now))
     }
 
-    /// Restricts donations to whitelisted addresses while private.
+    /// Marks a campaign private so only whitelisted donors can give. See docs/CONTRACT_API.md.
     pub fn set_private(env: Env, id: u64, is_private: bool) -> Result<(), ContractError> {
         ensure_not_paused(&env)?;
         let mut campaign = read_campaign(&env, id)?;
@@ -1523,22 +1249,7 @@ impl StellarGiveContract {
         Ok(())
     }
 
-    /// Adds a batch of addresses to the campaign whitelist.
-    ///
-    /// Only the campaign creator may call this function. The batch size is capped
-    /// at `MAX_WHITELIST_BATCH_SIZE` (50 addresses) to bound execution resources.
-    ///
-    /// # Arguments
-    /// * `id` - ID of the campaign.
-    /// * `addresses` - Vec of addresses to add to the whitelist (maximum `MAX_WHITELIST_BATCH_SIZE`).
-    ///
-    /// # Returns
-    /// `Ok(())` on success.
-    ///
-    /// # Errors
-    /// * `ContractError::ContractPaused` if the contract is paused.
-    /// * `ContractError::LimitExceeded` if `addresses.len()` exceeds `MAX_WHITELIST_BATCH_SIZE`.
-    /// * `ContractError::CampaignNotFound` if the campaign does not exist.
+    /// Adds addresses to a private campaign's whitelist. See docs/CONTRACT_API.md.
     pub fn add_to_whitelist(
         env: Env,
         id: u64,
@@ -1559,20 +1270,7 @@ impl StellarGiveContract {
         Ok(())
     }
 
-    /// Adds an update to a campaign. Maximum 10 updates allowed.
-    ///
-    /// # Arguments
-    /// * `id` - ID of the campaign.
-    /// * `content` - Update text, 1 to MAX_UPDATE_LEN bytes.
-    ///
-    /// # Returns
-    /// `Ok(())` on success.
-    ///
-    /// # Errors
-    /// * `ContractError::ContractPaused` if the contract is paused.
-    /// * `ContractError::CampaignNotFound` if no campaign exists with the given ID.
-    /// * `ContractError::InvalidUpdateContent` if content is empty or exceeds MAX_UPDATE_LEN bytes.
-    /// * `ContractError::TooManyUpdates` if 10 updates have already been posted.
+    /// Adds a creator update to a campaign. See docs/CONTRACT_API.md.
     pub fn add_update(env: Env, id: u64, content: String) -> Result<(), ContractError> {
         if content.is_empty() || content.len() > MAX_UPDATE_LEN {
             return Err(ContractError::InvalidUpdateContent);
@@ -1607,19 +1305,7 @@ impl StellarGiveContract {
         Ok(())
     }
 
-    /// Retrieves all updates for a campaign in chronological order.
-    ///
-    /// A campaign can have at most 10 updates. This is a read-only query
-    /// requiring no authorization.
-    ///
-    /// # Arguments
-    /// * `id` - ID of the campaign.
-    ///
-    /// # Returns
-    /// `Vec<Update>` containing all updates posted for the campaign.
-    ///
-    /// # Errors
-    /// This function is infallible and returns an empty vector if no updates exist.
+    /// Returns a campaign's updates in chronological order. See docs/CONTRACT_API.md.
     pub fn get_updates(env: Env, id: u64) -> Vec<Update> {
         let count = read_update_count(&env, id);
         let mut updates = Vec::new(&env);

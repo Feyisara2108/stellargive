@@ -16,12 +16,6 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 
-// Mock @sentry/nextjs
-vi.mock("@sentry/nextjs", () => ({
-  setUser: vi.fn(),
-  init: vi.fn(),
-}));
-
 // Mock @stellar/stellar-sdk
 vi.mock("@stellar/stellar-sdk", async (importActual) => {
   const actual = await importActual<typeof import("@stellar/stellar-sdk")>();

@@ -239,6 +239,7 @@ Authorization
 Emitted events
 
 - Emits `(symbol_short!("donation"), symbol_short!("received"))` carrying `DonationEvent`.
+  `DonationEvent.total_raised` is the cumulative amount raised by the campaign immediately after this donation, in stroops, before any settlement or auto-claim resets the stored balance.
 - If the donation causes `raised_amount >= target_amount` for the first time, additionally emits `(Symbol::new(env, "goal_reached"),)` carrying `GoalReachedEvent` followed by `(Symbol::new(env, "autoclaimed"),)` carrying `AutoClaimedEvent`.
 
 Returns
@@ -437,8 +438,8 @@ Errors
 - `Unauthorized` if `donor` is not authenticated.
 - `CampaignNotFound` if the campaign ID does not exist.
 - `RefundNotAllowed` if the campaign status is not `Expired` or if `raised_amount >= target_amount`.
-- `NothingToClaim` if the donor has no recorded contribution remaining.
-- `TokenTransferFailed` if the token transfer to the donor fails.
+- `NothingToRefund` if the donor has no recorded contribution remaining.
+- `RefundTransferFailed` if the token transfer to the donor fails.
 - `ArithmeticError` if campaign raised_amount underflows.
 - `ReentrancyDetected` if the reentrancy lock is already held.
 
@@ -745,7 +746,7 @@ The following functions are not blocked by `ensure_not_paused`:
 The contract provides two distinct refund mechanisms tailored to different campaign states:
 
 - **`refund` (Expired Campaigns Below Target):**
-  When a campaign reaches its deadline without meeting its funding target (`status == Expired` and `raised_amount < target_amount`), donors reclaim their contributions via `refund(env, campaign_id, donor)`. This function is guarded by `ensure_not_paused` (blocked with `ContractPaused` while the contract is paused). It returns `Result<(), ContractError>` (`Ok(())` on success; does not return the amount). If the donor has no contribution recorded, it returns `ContractError::NothingToClaim`.
+  When a campaign reaches its deadline without meeting its funding target (`status == Expired` and `raised_amount < target_amount`), donors reclaim their contributions via `refund(env, campaign_id, donor)`. This function is guarded by `ensure_not_paused` (blocked with `ContractPaused` while the contract is paused). It returns `Result<(), ContractError>` (`Ok(())` on success; does not return the amount). If the donor has no contribution recorded, it returns `ContractError::NothingToRefund`. The token is sent back with `try_transfer`; a failed transfer returns `ContractError::RefundTransferFailed`. Subtracting the refunded amount from `raised_amount` uses `checked_sub` and returns `ContractError::ArithmeticError` on underflow.
 - **`claim_refund` (Cancelled Campaigns):**
   When a campaign is cancelled by its creator (`status == Cancelled`), donors reclaim their contributions via `claim_refund(env, donor, campaign_id)`. This function is intentionally not guarded by `ensure_not_paused`, allowing donors to recover funds even if the contract is paused. It returns `Result<i128, ContractError>` (`Ok(amount)` where `amount` is the refunded amount in stroops). If the donor has no contribution recorded, it returns `ContractError::NothingToRefund`.
 
@@ -755,7 +756,7 @@ The contract provides two distinct refund mechanisms tailored to different campa
 | **Return Value** | `Result<(), ContractError>` — returns `Ok(())` on success (does not return amount). | `Result<i128, ContractError>` — returns `Ok(amount)` where `amount` is the refunded amount in stroops. |
 | **Pause Behavior** | Guarded by `ensure_not_paused`: blocked while paused (`ContractPaused`). | Not guarded by `ensure_not_paused`: donors can reclaim their contributions even while paused. |
 | **Emitted Event** | `(symbol_short!("refund"),)` with payload `RefundEvent { campaign_id, donor, amount }`. | `(symbol_short!("refund"), campaign_id)` with payload `RefundEvent { campaign_id, donor, amount }`. |
-| **Empty Contribution Error** | `ContractError::NothingToClaim` | `ContractError::NothingToRefund` |
+| **Empty Contribution Error** | `ContractError::NothingToRefund` | `ContractError::NothingToRefund` |
 | **Invalid State Error** | `ContractError::RefundNotAllowed` | `ContractError::CampaignNotCancelled` |
 
 ## Status derivation
@@ -858,9 +859,9 @@ The table contains all 37 `ContractError` variants. Numeric codes are the contra
 - `creator` - address of campaign creator
 - `beneficiaries` - share recipients and basis points
 - `title` - campaign title
-- `description` - optional long-form campaign description
+- `description` - optional long-form campaign description. Stored in persistent storage; each additional character costs about 8 bytes of ledger entry space, so the contract caps it at 500 characters (`DescriptionTooLong`).
 - `metadata_uri` - metadata resource URI
-- `category` - browsing category Symbol
+- `category` - browsing category symbol. Use a stable predefined symbol (`medical`, `food`, `shelter`, `education`, `relief`, or `other`) so clients can filter reliably.
 - `target_amount` - funding goal in stroops
 - `raised_amount` - current donated total in stroops
 - `deadline` - Unix timestamp when donations end

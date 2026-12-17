@@ -24,11 +24,6 @@ vi.mock("@/lib/wallet", () => ({
   watchWallet: vi.fn().mockReturnValue(() => {}),
 }));
 
-// Mock sentry
-vi.mock("@sentry/nextjs", () => ({
-  setUser: vi.fn(),
-}));
-
 // Mock next/navigation
 vi.mock("next/navigation", () => ({
   useRouter: vi.fn().mockReturnValue({ push: vi.fn() }),

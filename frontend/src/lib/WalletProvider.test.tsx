@@ -35,10 +35,6 @@ vi.mock("@/lib/wallet", () => ({
   watchWallet: vi.fn(),
 }));
 
-vi.mock("@sentry/nextjs", () => ({
-  setUser: vi.fn(),
-}));
-
 function TestComponent({ switchTarget }: { switchTarget?: string }) {
   const wallet = useWallet();
   const [switchResult, setSwitchResult] = React.useState<string>("none");
