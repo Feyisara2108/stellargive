@@ -307,3 +307,26 @@ fn test_create_accepts_cap_equal_to_min_donation() {
         MIN_DONATION
     );
 }
+
+#[test]
+fn test_anonymous_and_public_donations_count_toward_same_donor_cap() {
+    let (env, client, creator, beneficiary, donor, _admin, token_client, _token_admin_client) =
+        register_and_setup();
+    set_timestamp(&env, 1_000);
+    let campaign_id =
+        create_capped_campaign(&env, &client, &creator, &beneficiary, &token_client.address);
+
+    // Anonymous donation is recorded under the real donor...
+    client.donate(&donor, &campaign_id, &4_000_000, &true, &None);
+
+    // ...so a public donation that would pass the cap on its own is rejected.
+    let over = client.try_donate(&donor, &campaign_id, &1_000_001, &false, &None);
+    assert_eq!(over, Err(Ok(ContractError::ExceedsDonorCap)));
+
+    // And the same holds in the other order: the remainder up to the cap is accepted.
+    client.donate(&donor, &campaign_id, &1_000_000, &false, &None);
+    let after_cap = client.try_donate(&donor, &campaign_id, &MIN_DONATION, &true, &None);
+    assert_eq!(after_cap, Err(Ok(ContractError::ExceedsDonorCap)));
+
+    assert_eq!(client.get_campaign(&campaign_id).raised_amount, CAP);
+}

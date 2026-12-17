@@ -2,7 +2,9 @@ use soroban_sdk::{symbol_short, testutils::Address as _, Address, String};
 
 mod helpers;
 use helpers::{register_and_setup, set_timestamp, single_ben};
-use stellar_give::{ContractError, MIN_DONATION};
+use stellar_give::{
+    ContractError, MAX_COMMENT_LEN, MAX_DESCRIPTION_LENGTH, MAX_METADATA_URI_LEN, MIN_DONATION,
+};
 
 #[test]
 fn test_long_title_rejected() {
@@ -351,4 +353,206 @@ fn test_comment_too_long_rejected() {
     // comment length is checked.
     let result = client.try_donate(&donor, &id, &MIN_DONATION, &false, &Some(long_comment));
     assert_eq!(result, Err(Ok(ContractError::CommentTooLong)));
+}
+
+// Exact-limit acceptance and limit + 1 rejection for comment, description and metadata URI.
+
+/// Builds a string of `len` bytes: `prefix` followed by ASCII `'a'` padding.
+fn padded(env: &soroban_sdk::Env, prefix: &str, len: u32) -> String {
+    extern crate std;
+    let mut raw = std::string::String::from(prefix);
+    while raw.len() < len as usize {
+        raw.push('a');
+    }
+    assert_eq!(raw.len(), len as usize);
+    String::from_str(env, &raw)
+}
+
+#[test]
+fn test_comment_at_max_len_accepted() {
+    let (env, client, creator, beneficiary, donor, _admin, token_client, _token_admin_client) =
+        register_and_setup();
+    set_timestamp(&env, 1_000);
+    let id = helpers::create_default_campaign(
+        &env,
+        &client,
+        &creator,
+        &beneficiary,
+        &token_client.address,
+        2_000,
+    );
+
+    let comment = padded(&env, "", MAX_COMMENT_LEN);
+    let result = client.try_donate(&donor, &id, &MIN_DONATION, &false, &Some(comment));
+    assert_eq!(result, Ok(Ok(())));
+}
+
+#[test]
+fn test_comment_over_max_len_rejected() {
+    let (env, client, creator, beneficiary, donor, _admin, token_client, _token_admin_client) =
+        register_and_setup();
+    set_timestamp(&env, 1_000);
+    let id = helpers::create_default_campaign(
+        &env,
+        &client,
+        &creator,
+        &beneficiary,
+        &token_client.address,
+        2_000,
+    );
+
+    let comment = padded(&env, "", MAX_COMMENT_LEN + 1);
+    let result = client.try_donate(&donor, &id, &MIN_DONATION, &false, &Some(comment));
+    assert_eq!(result, Err(Ok(ContractError::CommentTooLong)));
+}
+
+#[test]
+fn test_description_at_max_len_accepted() {
+    let (env, client, creator, beneficiary, _donor, _admin, token_client, _token_admin_client) =
+        register_and_setup();
+    set_timestamp(&env, 1_000);
+    let bens = single_ben(&env, &beneficiary);
+
+    let result = client.try_create_campaign(
+        &creator,
+        &bens,
+        &String::from_str(&env, "Description limit"),
+        &padded(&env, "", MAX_DESCRIPTION_LENGTH),
+        &String::from_str(&env, "https://example.com/meta"),
+        &symbol_short!("relief"),
+        &10_000_000_i128,
+        &2_000_u64,
+        &token_client.address,
+        &None,
+    );
+    assert!(result.is_ok());
+}
+
+#[test]
+fn test_description_over_max_len_rejected() {
+    let (env, client, creator, beneficiary, _donor, _admin, token_client, _token_admin_client) =
+        register_and_setup();
+    set_timestamp(&env, 1_000);
+    let bens = single_ben(&env, &beneficiary);
+
+    let result = client.try_create_campaign(
+        &creator,
+        &bens,
+        &String::from_str(&env, "Description limit"),
+        &padded(&env, "", MAX_DESCRIPTION_LENGTH + 1),
+        &String::from_str(&env, "https://example.com/meta"),
+        &symbol_short!("relief"),
+        &10_000_000_i128,
+        &2_000_u64,
+        &token_client.address,
+        &None,
+    );
+    assert_eq!(result, Err(Ok(ContractError::DescriptionTooLong)));
+}
+
+#[test]
+fn test_metadata_uri_at_max_len_accepted() {
+    let (env, client, creator, beneficiary, _donor, _admin, token_client, _token_admin_client) =
+        register_and_setup();
+    set_timestamp(&env, 1_000);
+    let bens = single_ben(&env, &beneficiary);
+
+    let result = client.try_create_campaign(
+        &creator,
+        &bens,
+        &String::from_str(&env, "URI limit"),
+        &String::from_str(&env, "Description"),
+        &padded(&env, "https://", MAX_METADATA_URI_LEN),
+        &symbol_short!("relief"),
+        &10_000_000_i128,
+        &2_000_u64,
+        &token_client.address,
+        &None,
+    );
+    assert!(result.is_ok());
+}
+
+#[test]
+fn test_metadata_uri_over_max_len_rejected() {
+    let (env, client, creator, beneficiary, _donor, _admin, token_client, _token_admin_client) =
+        register_and_setup();
+    set_timestamp(&env, 1_000);
+    let bens = single_ben(&env, &beneficiary);
+
+    let result = client.try_create_campaign(
+        &creator,
+        &bens,
+        &String::from_str(&env, "URI limit"),
+        &String::from_str(&env, "Description"),
+        &padded(&env, "https://", MAX_METADATA_URI_LEN + 1),
+        &symbol_short!("relief"),
+        &10_000_000_i128,
+        &2_000_u64,
+        &token_client.address,
+        &None,
+    );
+    assert_eq!(result, Err(Ok(ContractError::MetadataUriTooLong)));
+}
+
+#[test]
+fn test_length_limits_count_bytes_not_characters() {
+    let (env, client, creator, beneficiary, donor, _admin, token_client, _token_admin_client) =
+        register_and_setup();
+    set_timestamp(&env, 1_000);
+    let bens = single_ben(&env, &beneficiary);
+    extern crate std;
+
+    // 'é' is 2 bytes in UTF-8. Half the limit in characters fills the limit in bytes;
+    // one more character pushes it to limit + 2 bytes while the char count stays far below.
+    let multibyte =
+        |n: u32| String::from_str(&env, &std::string::String::from("é").repeat(n as usize));
+
+    // Description: MAX/2 characters == MAX bytes -> accepted.
+    let ok = client.try_create_campaign(
+        &creator,
+        &bens,
+        &String::from_str(&env, "Bytes not chars"),
+        &multibyte(MAX_DESCRIPTION_LENGTH / 2),
+        &String::from_str(&env, "https://example.com/meta"),
+        &symbol_short!("relief"),
+        &10_000_000_i128,
+        &2_000_u64,
+        &token_client.address,
+        &None,
+    );
+    assert!(ok.is_ok());
+
+    // Description: MAX/2 + 1 characters == MAX + 2 bytes -> rejected despite few characters.
+    let too_long = client.try_create_campaign(
+        &creator,
+        &bens,
+        &String::from_str(&env, "Bytes not chars"),
+        &multibyte(MAX_DESCRIPTION_LENGTH / 2 + 1),
+        &String::from_str(&env, "https://example.com/meta"),
+        &symbol_short!("relief"),
+        &10_000_000_i128,
+        &2_000_u64,
+        &token_client.address,
+        &None,
+    );
+    assert_eq!(too_long, Err(Ok(ContractError::DescriptionTooLong)));
+
+    // Comment: same rule.
+    let id = ok.unwrap().unwrap();
+    let comment_ok = client.try_donate(
+        &donor,
+        &id,
+        &MIN_DONATION,
+        &false,
+        &Some(multibyte(MAX_COMMENT_LEN / 2)),
+    );
+    assert_eq!(comment_ok, Ok(Ok(())));
+    let comment_long = client.try_donate(
+        &donor,
+        &id,
+        &MIN_DONATION,
+        &false,
+        &Some(multibyte(MAX_COMMENT_LEN / 2 + 1)),
+    );
+    assert_eq!(comment_long, Err(Ok(ContractError::CommentTooLong)));
 }

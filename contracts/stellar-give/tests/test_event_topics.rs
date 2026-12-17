@@ -1146,3 +1146,140 @@ fn test_failed_cancel_campaign_emits_no_cancel_event() {
         "failed cancel_campaign must emit no cancel event"
     );
 }
+
+/// Runs `claim_funds` on an expired, partly funded campaign and returns the setup values.
+fn claim_partly_funded_campaign() -> (
+    soroban_sdk::Env,
+    stellar_give::StellarGiveContractClient<'static>,
+    u64,
+    soroban_sdk::Address,
+    soroban_sdk::Address,
+) {
+    let (env, client, creator, beneficiary, donor, _admin, token_client, _) = register_and_setup();
+    set_timestamp(&env, 1_000);
+
+    let campaign_id = create_default_campaign(
+        &env,
+        &client,
+        &creator,
+        &beneficiary,
+        &token_client.address,
+        2_000,
+    );
+    client.donate(&donor, &campaign_id, &4_000_000, &false, &None);
+    set_timestamp(&env, 3_000);
+    client.claim_funds(&beneficiary, &campaign_id);
+
+    (
+        env,
+        client,
+        campaign_id,
+        beneficiary,
+        token_client.address.clone(),
+    )
+}
+
+/// The `("funds", "claimed")` event carries `(campaign_id, beneficiary, amount, accepted_token)`.
+#[test]
+fn test_claim_funds_tuple_event_payload() {
+    let (env, client, campaign_id, beneficiary, token) = claim_partly_funded_campaign();
+
+    let event = helpers::get_events(&env)
+        .into_iter()
+        .find(|(addr, topics, _)| {
+            addr == &client.address
+                && topics.len() == 2
+                && topics
+                    .get(0)
+                    .and_then(|t| Symbol::try_from_val(&env, &t).ok())
+                    == Some(symbol_short!("funds"))
+                && topics
+                    .get(1)
+                    .and_then(|t| Symbol::try_from_val(&env, &t).ok())
+                    == Some(symbol_short!("claimed"))
+        })
+        .expect("(funds, claimed) event missing");
+
+    let (id, ben, amount, accepted_token) =
+        <(u64, soroban_sdk::Address, i128, soroban_sdk::Address)>::try_from_val(&env, &event.2)
+            .expect("event data must decode as (u64, Address, i128, Address)");
+    assert_eq!(id, campaign_id);
+    assert_eq!(ben, beneficiary);
+    assert_eq!(amount, 4_000_000);
+    assert_eq!(accepted_token, token);
+}
+
+/// One `claim_funds` call emits exactly one event of each claim topic.
+#[test]
+fn test_claim_funds_emits_one_event_per_claim_topic() {
+    let (env, client, campaign_id, _beneficiary, _token) = claim_partly_funded_campaign();
+
+    let sym_at = |topics: &soroban_sdk::Vec<soroban_sdk::Val>, i: u32| {
+        topics
+            .get(i)
+            .and_then(|t| Symbol::try_from_val(&env, &t).ok())
+    };
+
+    let events: std::vec::Vec<_> = helpers::get_events(&env)
+        .into_iter()
+        .filter(|(addr, _, _)| addr == &client.address)
+        .collect();
+
+    let funds_claimed = events
+        .iter()
+        .filter(|(_, topics, _)| {
+            topics.len() == 2
+                && sym_at(topics, 0) == Some(symbol_short!("funds"))
+                && sym_at(topics, 1) == Some(symbol_short!("claimed"))
+        })
+        .count();
+    assert_eq!(funds_claimed, 1, "exactly one (funds, claimed) event");
+
+    let claimed = events
+        .iter()
+        .filter(|(_, topics, _)| {
+            topics.len() == 2
+                && sym_at(topics, 0) == Some(symbol_short!("claimed"))
+                && topics.get(1).and_then(|t| u64::try_from_val(&env, &t).ok()) == Some(campaign_id)
+        })
+        .count();
+    assert_eq!(claimed, 1, "exactly one (claimed, campaign_id) event");
+}
+
+/// `claim_refund` publishes `("refund", campaign_id)`: exactly two topics.
+#[test]
+fn test_claim_refund_event_has_two_topics_with_campaign_id() {
+    let (env, client, creator, beneficiary, donor, _admin, token_client, _) = register_and_setup();
+    set_timestamp(&env, 1_000);
+
+    let campaign_id = create_default_campaign(
+        &env,
+        &client,
+        &creator,
+        &beneficiary,
+        &token_client.address,
+        2_000,
+    );
+    client.donate(&donor, &campaign_id, &3_000_000, &false, &None);
+    client.cancel_campaign(&campaign_id);
+    client.claim_refund(&donor, &campaign_id);
+
+    let refund_events: std::vec::Vec<_> = helpers::get_events(&env)
+        .into_iter()
+        .filter(|(addr, topics, _)| {
+            addr == &client.address
+                && topics
+                    .get(0)
+                    .and_then(|t| Symbol::try_from_val(&env, &t).ok())
+                    == Some(symbol_short!("refund"))
+        })
+        .collect();
+    assert_eq!(refund_events.len(), 1, "exactly one refund event");
+
+    let topics = &refund_events[0].1;
+    assert_eq!(topics.len(), 2, "claim_refund event must have two topics");
+    assert_eq!(
+        u64::try_from_val(&env, &topics.get(1).unwrap()).unwrap(),
+        campaign_id
+    );
+}
