@@ -59,24 +59,46 @@ This creates/uses the alias and funds it through Friendbot.
 ```
 
 Script actions:
-1. Builds release Wasm (`wasm32v1-none`)
-2. Deploys via `stellar contract deploy`
-3. Writes contract ID to `frontend/.env.local`
-4. Prints explorer link and RPC reference
+1. Skips the deploy if `scripts/deployments.json` already has an entry for the network (pass `--force` to redeploy)
+2. Builds the release Wasm (`wasm32v1-none`) only if the Wasm file is missing
+3. Computes the Wasm SHA-256 hash
+4. Deploys via `stellar contract deploy`
+5. Writes the contract ID, Wasm hash and timestamp to `scripts/deployments.json`, and logs to `scripts/deployments.log`
+6. Writes the contract ID to `frontend/.env.local` (restoring the previous file if the deploy fails)
+7. Prints a summary (network, contract ID, Wasm hash, record path) and an example `stellar contract invoke` command; it does **not** print an explorer link and does **not** initialize the contract
+
+## 4a. Initialize the contract
+
+Run this immediately after the deploy, before sharing the contract ID or pointing the frontend at it:
+
+```bash
+stellar contract invoke \
+  --id <CONTRACT_ID> \
+  --source-account copilot-deployer \
+  --network testnet \
+  -- initialize --admin "$(stellar keys address copilot-deployer)"
+```
+
+`initialize` is a one-shot call that sets the platform admin (fee recipient) and the contract owner (the only address allowed to call `upgrade` or `set_owner`). A freshly deployed contract is uninitialized, so until this runs anyone who calls `initialize` first becomes admin and owner. Once it succeeds, a second call fails with `AlreadyInitialized`. Confirm it worked with `get_owner` (section 5).
 
 ## 5. Verify Deployment
 
 ```bash
-stellar contract inspect --id "$NEXT_PUBLIC_CONTRACT_ADDRESS" --network testnet
+stellar contract info interface --contract-id "$NEXT_PUBLIC_CONTRACT_ADDRESS" --network testnet
+stellar contract invoke --id "$NEXT_PUBLIC_CONTRACT_ADDRESS" --source-account copilot-deployer --network testnet -- get_owner
 ```
 
 Example with the current live contract:
 
 ```bash
-stellar contract inspect \
+stellar contract invoke \
   --id CB6HVHRQYILGNKW7RBB66BC6TDBIEWADOA2YUUV4I22RXRLA6DY6OAKT \
-  --network testnet
+  --source-account copilot-deployer \
+  --network testnet \
+  -- get_owner
 ```
+
+`get_owner` returns the admin address you passed to `initialize`; it fails with `NotInitialized` if step 4a was skipped.
 
 Also validate:
 - Contract ID in `frontend/.env.local`
@@ -174,19 +196,26 @@ if an entry already exists for the target network.  Pass `--force` to override:
 
 **1. Check the WASM hash**
 
+The Stellar CLI has no command that prints the hash directly, so fetch the deployed
+Wasm and hash it:
+
 ```bash
-stellar contract info --id <CONTRACT_ID> --network testnet
+stellar contract fetch --id <CONTRACT_ID> --network testnet --out-file /tmp/deployed.wasm
+shasum -a 256 /tmp/deployed.wasm
 ```
 
 Compare the printed hash against `wasmHash` in `scripts/deployments.json`.
 
 **2. Invoke a read-only entry-point**
 
+The contract has no `version` function. Use `get_owner` (or `get_total_campaigns`):
+
 ```bash
 stellar contract invoke \
   --id <CONTRACT_ID> \
+  --source-account <ALIAS> \
   --network testnet \
-  -- version
+  -- get_owner
 ```
 
 **3. Check the deployment log**
@@ -197,10 +226,13 @@ tail -50 scripts/deployments.log
 
 ### Rollback procedure
 
-Soroban contracts are immutable once deployed; "rollback" means re-pointing the frontend
-to a previously-deployed contract ID.
+A deployed contract's address never changes and the old code cannot be deleted, but
+there are two ways to roll back.
 
-**Step 1 — Restore the frontend env pointer**
+**Option A — Re-point the frontend to an older contract ID**
+
+Use this when the previous contract is still deployed and its campaigns are the ones
+you want users to see.
 
 ```bash
 # The script backs up .env.local automatically; restore it:
@@ -210,18 +242,36 @@ cp frontend/.env.local.bak frontend/.env.local
 # NEXT_PUBLIC_CONTRACT_ID=<PREVIOUS_CONTRACT_ID>
 ```
 
-**Step 2 — Update the deployment record**
-
-Edit `scripts/deployments.json` (or delete it) so the next deploy run picks it up correctly.
-
-**Step 3 — Verify the old contract is still live**
+Then edit `scripts/deployments.json` (or delete it) so the next deploy run starts from the right record, and verify the old contract is still live:
 
 ```bash
 stellar contract invoke \
   --id <PREVIOUS_CONTRACT_ID> \
+  --source-account <ALIAS> \
   --network testnet \
-  -- version
+  -- get_owner
 ```
+
+Campaigns created on the newer contract stay on that contract; they are not copied back.
+
+**Option B — Call `upgrade` with an earlier WASM hash on the same contract**
+
+Use this to keep the same contract ID and all its stored campaigns. The contract
+owner (set by `initialize`) must sign, and the earlier Wasm must still be installed on
+the network (its hash is recorded in `scripts/deployments.json` or the deployment log).
+
+```bash
+# If the earlier Wasm is no longer installed, upload it again and note the printed hash:
+stellar contract upload --wasm <OLD_WASM_PATH> --source-account <OWNER_ALIAS> --network testnet
+
+stellar contract invoke \
+  --id <CONTRACT_ID> \
+  --source-account <OWNER_ALIAS> \
+  --network testnet \
+  -- upgrade --new_wasm_hash <OLD_WASM_HASH>
+```
+
+Afterwards, repeat the verification steps above and confirm the fetched Wasm hash matches `<OLD_WASM_HASH>`. Only roll back to a Wasm whose storage layout is compatible with the data already written.
 
 ---
 
