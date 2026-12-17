@@ -193,12 +193,7 @@ fn test_whitelisted_donor_still_subject_to_donor_cap() {
     let campaign_id =
         create_capped_campaign(&env, &client, &creator, &beneficiary, &token_client.address);
 
-    let key = (symbol_short!("CMP"), campaign_id);
-    env.as_contract(&client.address, || {
-        let mut campaign: stellar_give::Campaign = env.storage().persistent().get(&key).unwrap();
-        campaign.is_private = true;
-        env.storage().persistent().set(&key, &campaign);
-    });
+    client.set_private(&campaign_id, &true);
 
     let mut addrs = soroban_sdk::Vec::new(&env);
     addrs.push_back(donor.clone());
@@ -222,12 +217,7 @@ fn test_non_whitelisted_donor_rejected_even_under_cap() {
     let campaign_id =
         create_capped_campaign(&env, &client, &creator, &beneficiary, &token_client.address);
 
-    let key = (symbol_short!("CMP"), campaign_id);
-    env.as_contract(&client.address, || {
-        let mut campaign: stellar_give::Campaign = env.storage().persistent().get(&key).unwrap();
-        campaign.is_private = true;
-        env.storage().persistent().set(&key, &campaign);
-    });
+    client.set_private(&campaign_id, &true);
 
     // Donor is NOT whitelisted. Attempting to donate an amount well under the cap.
     let amount = CAP - 1_000_000;

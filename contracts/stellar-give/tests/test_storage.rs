@@ -549,3 +549,89 @@ fn test_instance_ttl_extended_by_upgrade() {
         "upgrade must extend instance TTL back near bump amount"
     );
 }
+
+fn check_refresh<K: soroban_sdk::IntoVal<Env, soroban_sdk::Val>>(
+    env: &Env,
+    client: &StellarGiveContractClient<'_>,
+    key: K,
+    touch: impl FnOnce(),
+) {
+    let ttl = || env.as_contract(&client.address, || env.storage().persistent().get_ttl(&key));
+    assert!(ttl() >= EXPECTED_TTL - 10);
+    advance_sequence(env, 502_000);
+    assert!(ttl() < 17_280);
+    touch();
+    assert!(ttl() >= EXPECTED_TTL - 10);
+}
+
+#[test]
+fn refresh_admin() {
+    let (env, client, ..) = register_and_setup();
+    check_refresh(&env, &client, symbol_short!("ADMIN"), || client.pause());
+}
+
+#[test]
+fn refresh_tdon() {
+    let (env, client, creator, beneficiary, donor, _, token, _) = register_and_setup();
+    set_timestamp(&env, 1000);
+    let id = create_default_campaign(&env, &client, &creator, &beneficiary, &token.address, 2000);
+    client.donate(&donor, &id, &1_000_000, &false, &None);
+    check_refresh(&env, &client, (symbol_short!("TDON"), id), || {
+        client.donate(&donor, &id, &1_000_000, &false, &None);
+    });
+}
+
+#[test]
+fn refresh_ccnt() {
+    let (env, client, creator, beneficiary, _, _, token, _) = register_and_setup();
+    set_timestamp(&env, 1000);
+    create_default_campaign(&env, &client, &creator, &beneficiary, &token.address, 2000);
+
+    check_refresh(
+        &env,
+        &client,
+        (symbol_short!("CCNT"), creator.clone()),
+        || {
+            create_default_campaign(&env, &client, &creator, &beneficiary, &token.address, 2000);
+        },
+    );
+}
+
+#[test]
+fn refresh_wlst() {
+    let (env, client, creator, beneficiary, donor, _, token, _) = register_and_setup();
+    set_timestamp(&env, 1000);
+    let id = create_default_campaign(&env, &client, &creator, &beneficiary, &token.address, 2000);
+    client.set_private(&id, &true);
+    client.add_to_whitelist(&id, &soroban_sdk::vec![&env, donor.clone()]);
+    check_refresh(
+        &env,
+        &client,
+        (symbol_short!("WLST"), id, donor.clone()),
+        || {
+            client.donate(&donor, &id, &1_000_000, &false, &None);
+        },
+    );
+}
+
+#[test]
+fn refresh_upct() {
+    let (env, client, creator, beneficiary, _, _, token, _) = register_and_setup();
+    set_timestamp(&env, 1000);
+    let id = create_default_campaign(&env, &client, &creator, &beneficiary, &token.address, 2000);
+    client.add_update(&id, &String::from_str(&env, "First update"));
+    check_refresh(&env, &client, (symbol_short!("UPCT"), id), || {
+        client.get_updates(&id);
+    });
+}
+
+#[test]
+fn refresh_updt() {
+    let (env, client, creator, beneficiary, _, _, token, _) = register_and_setup();
+    set_timestamp(&env, 1000);
+    let id = create_default_campaign(&env, &client, &creator, &beneficiary, &token.address, 2000);
+    client.add_update(&id, &String::from_str(&env, "First update"));
+    check_refresh(&env, &client, (symbol_short!("UPDT"), id, 0u32), || {
+        client.get_updates(&id);
+    });
+}

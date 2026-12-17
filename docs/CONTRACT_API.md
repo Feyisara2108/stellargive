@@ -4,7 +4,7 @@ This document describes the [`stellar-give`](../contracts/stellar-give/src/lib.r
 
 ## Overview
 
-The contract exposes 22 public methods, including campaign creation and browsing, donations and claims, refund and whitelist operations, updates, administrative controls, and read helpers.
+The contract exposes 23 public methods, including campaign creation and browsing, donations and claims, refund and whitelist operations, updates, administrative controls, and read helpers.
 
 All state-changing methods require caller authentication via `require_auth()`.
 
@@ -391,7 +391,7 @@ Errors
 - `Unauthorized` if `caller` is neither the campaign creator nor a beneficiary.
 - `CampaignNotFound` if the campaign ID does not exist.
 - `AlreadyClaimed` if funds have already been claimed.
-- `ClaimNotAllowed` if the campaign is still active and not eligible for payout.
+- `ClaimNotAllowed` if the campaign is cancelled or still active.
 - `NothingToClaim` if there is no raised amount to distribute.
 - `TokenTransferFailed` if a payout transfer fails during distribution.
 
@@ -676,6 +676,16 @@ pub fn get_time_left(env: Env, campaign_id: u64) -> Result<u64, ContractError>
 - Returns: seconds remaining until the deadline, or `0` if the deadline has passed.
 - Limit/errors: `CampaignNotFound` if the campaign does not exist.
 
+### set_private
+
+```rust
+pub fn set_private(env: Env, id: u64, is_private: bool) -> Result<(), ContractError>
+```
+
+Only the creator can change an active campaign's privacy. Pass `true` to restrict donations to whitelisted addresses or `false` to reopen donations. Existing whitelist entries are preserved.
+
+Errors include `ContractPaused`, `CampaignNotFound` and `CampaignNotActive`.
+
 ### add_to_whitelist
 
 ```rust
@@ -720,6 +730,8 @@ Specifically, calling any of the following functions while the contract is pause
 - `claim_funds`
 - `refund`
 - `add_update`
+- `set_private`
+- `add_to_whitelist`
 
 The following functions are not blocked by `ensure_not_paused`:
 - `claim_refund`: intentionally remains available during a pause so donors can reclaim funds from already-cancelled campaigns.
@@ -727,7 +739,6 @@ The following functions are not blocked by `ensure_not_paused`:
 - `initialize` and `pause`: lifecycle and pause administration.
 - `upgrade` and `set_owner`: emergency maintenance operations guarded by owner authentication.
 - `get_owner` and all read-only getters (`get_campaign`, `get_top_donors`, `get_campaigns_by_creator`, `get_campaigns_paged`, `get_campaigns`, `get_total_campaigns`, `get_time_left`, `get_updates`).
-- `add_to_whitelist`.
 
 ## Refund Mechanisms: `refund` vs. `claim_refund`
 
@@ -788,8 +799,8 @@ The table contains all 37 `ContractError` variants. Numeric codes are the contra
 | 3 | `InvalidAmount` | Amount is non-positive or arithmetic/ID arithmetic overflow occurs. |
 | 4 | `CampaignNotFound` | No campaign exists for the requested ID. |
 | 5 | `InvalidToken` | Accepted token contract does not expose the required interface. |
-| 6 | `CampaignNotActive` | Donation or cancellation is attempted when the campaign is not active. |
-| 7 | `ClaimNotAllowed` | Claim is attempted before the campaign is eligible. |
+| 6 | `CampaignNotActive` | Donation, cancellation or a privacy change is attempted when the campaign is not active. |
+| 7 | `ClaimNotAllowed` | Campaign is cancelled or claim is attempted before the campaign is eligible. |
 | 8 | `AlreadyClaimed` | Campaign funds have already been claimed. |
 | 9 | `ReentrancyDetected` | A temporary reentrancy lock is already held. |
 | 10 | `EmptyTitle` | Campaign title is empty. |
