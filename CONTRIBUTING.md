@@ -291,12 +291,22 @@ installed and the contract built to WASM
 
 ```bash
 cd frontend
-npm run generate:bindings
+npm run generate:bindings   # same as: bash scripts/generate-types.sh
 ```
 
-This runs `stellar contract bindings typescript` against
-`contracts/stellar-give/target/wasm32v1-none/release/stellar_give.wasm`
-and writes the bindings to `frontend/src/lib/bindings/`.
+This runs `scripts/generate-types.sh`, which builds the contract first if
+`contracts/stellar-give/target/wasm32v1-none/release/stellar_give.wasm` is missing,
+then runs `stellar contract bindings typescript` and writes the generated npm
+package to `frontend/src/lib/bindings/generated/`. That directory is git-ignored
+(it contains its own `.gitignore`) and is rebuilt on every run.
+
+The generated package is separate from the hand-written
+`frontend/src/lib/bindings/stellarGive.ts` (and its test), which
+`frontend/src/lib/soroban.ts` imports for `isNativeCampaign` and
+`parseCampaignStatus`. The script never writes to `frontend/src/lib/bindings/`
+itself, and it refuses to run if `generated/` contains files it did not create, so
+the hand-written files are not deleted. After an interface change, regenerate and
+update `stellarGive.ts` by hand if the change affects it.
 
 > The step is intentionally **not** part of `npm run build`: production/CI builds
 > of the frontend don't have the Stellar CLI or the compiled WASM available, so

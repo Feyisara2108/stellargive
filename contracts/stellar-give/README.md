@@ -53,7 +53,10 @@
 cd contracts/stellar-give
 make test
 make wasm
+make fixture
 ```
+
+`make fixture` rebuilds `tests/fixtures/upgrade_fixture.wasm` from `../upgrade-fixture`; run it only when that fixture crate changes, since `tests/test_upgrade.rs` uses the committed file as its upgrade target.
 
 ## Stellar Testnet Setup
 
@@ -90,7 +93,7 @@ stellar contract invoke \
   --description "Emergency relief for affected families." \
   --metadata_uri "ipfs://<CID>" \
   --category relief \
-  --target_amount 5000000 \
+  --target_amount 10000000 \
   --deadline 2000000000 \
   --accepted_token <TOKEN_CONTRACT_ADDRESS>
 ```
