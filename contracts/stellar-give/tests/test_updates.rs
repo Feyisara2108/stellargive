@@ -5,7 +5,7 @@ mod helpers;
 use helpers::{create_default_campaign, register_and_setup, set_timestamp, single_ben};
 use soroban_sdk::testutils::{Address as _, Events};
 use soroban_sdk::{symbol_short, String, TryFromVal};
-use stellar_give::{CampaignUpdateEvent, ContractError};
+use stellar_give::{CampaignUpdateEvent, ContractError, MAX_UPDATE_LEN};
 
 #[test]
 fn test_add_update_empty_content_rejected() {
@@ -257,7 +257,7 @@ fn test_add_update_rejects_non_creator() {
 }
 
 #[test]
-fn test_add_update_large_content_succeeds_no_configured_max() {
+fn test_add_update_accepts_max_bytes() {
     let (env, client, creator, beneficiary, _donor, _admin, token_client, _) = register_and_setup();
     set_timestamp(&env, 1_000);
 
@@ -270,22 +270,44 @@ fn test_add_update_large_content_succeeds_no_configured_max() {
         5_000,
     );
 
-    // There is no max_update_length configured in the contract,
-    // so any large non-empty string should succeed.
-    let mut large_str = std::string::String::new();
-    for _ in 0..2000 {
-        large_str.push('a');
-    }
+    let content = String::from_str(&env, &"a".repeat(MAX_UPDATE_LEN as usize));
+    client.add_update(&campaign_id, &content);
+    assert_eq!(
+        client.get_updates(&campaign_id).get(0).unwrap().content,
+        content
+    );
+}
 
-    let content = String::from_str(&env, &large_str);
-    let result = client.try_add_update(&campaign_id, &content);
-    assert!(
-        result.is_ok(),
-        "large content should succeed as no limit is enforced"
+#[test]
+fn test_add_update_rejects_one_byte_over_max_without_writes() {
+    let (env, client, creator, beneficiary, _donor, _admin, token_client, _) = register_and_setup();
+    set_timestamp(&env, 1_000);
+
+    let campaign_id = create_default_campaign(
+        &env,
+        &client,
+        &creator,
+        &beneficiary,
+        &token_client.address,
+        5_000,
     );
 
-    let updates = client.get_updates(&campaign_id);
-    assert_eq!(updates.get(0).unwrap().content, content);
+    let content = String::from_str(&env, &"a".repeat(MAX_UPDATE_LEN as usize + 1));
+    assert_eq!(
+        client.try_add_update(&campaign_id, &content),
+        Err(Ok(ContractError::InvalidUpdateContent))
+    );
+    assert!(client.get_updates(&campaign_id).is_empty());
+    env.as_contract(&client.address, || {
+        let storage = env.storage().persistent();
+        assert!(!storage.has(&(symbol_short!("UPDT"), campaign_id, 0_u32)));
+        assert_eq!(
+            storage
+                .get::<_, u32>(&(symbol_short!("UPCT"), campaign_id))
+                .unwrap_or(0),
+            0
+        );
+    });
 }
 
 #[test]

@@ -2,7 +2,7 @@
 
 use soroban_sdk::{
     contract, contracterror, contractimpl, contracttype, symbol_short, token, Address, Env,
-    IntoVal, String, Symbol, Val, Vec,
+    IntoVal, String, Symbol, TryFromVal, Val, Vec,
 };
 
 #[contract]
@@ -246,6 +246,8 @@ pub const MAX_METADATA_URI_LEN: u32 = 256;
 pub const MAX_DESCRIPTION_LENGTH: u32 = 500;
 /// Optional donor comment length cap.
 pub const MAX_COMMENT_LEN: u32 = 250;
+/// Maximum campaign update length in UTF-8 bytes.
+pub const MAX_UPDATE_LEN: u32 = 500;
 /// Maximum beneficiaries per campaign. Settlement makes one token transfer per
 /// beneficiary, so the list is capped to keep claims within the resource budget.
 pub const MAX_BENEFICIARIES: u32 = 10;
@@ -264,20 +266,11 @@ fn is_allowed_category(category: &Symbol) -> bool {
 }
 
 fn read_admin(env: &Env) -> Result<Address, ContractError> {
-    let key = admin_key();
-    let admin: Address = env
-        .storage()
-        .persistent()
-        .get(&key)
-        .ok_or(ContractError::NotInitialized)?;
-    extend_persistent_ttl(env, &key);
-    Ok(admin)
+    get_persistent(env, &admin_key()).ok_or(ContractError::NotInitialized)
 }
 
 fn write_admin(env: &Env, admin: &Address) {
-    let key = admin_key();
-    env.storage().persistent().set(&key, admin);
-    extend_persistent_ttl(env, &key);
+    set_persistent(env, &admin_key(), admin);
 }
 
 /// Computes the platform fee for a settlement of `amount`. Uses round-half-up
@@ -342,21 +335,53 @@ fn write_next_id(env: &Env, next_id: u64) {
     extend_instance_ttl(env);
 }
 
-fn read_campaign(env: &Env, id: u64) -> Result<Campaign, ContractError> {
-    let key = campaign_key(id);
-    let campaign: Campaign = env
-        .storage()
-        .persistent()
-        .get(&key)
-        .ok_or(ContractError::CampaignNotFound)?;
+fn get_persistent<K: IntoVal<Env, Val>, V: TryFromVal<Env, Val>>(env: &Env, key: &K) -> Option<V> {
+    let key = key.into_val(env);
+    let value = env.storage().persistent().get(&key)?;
     extend_persistent_ttl(env, &key);
+    Some(value)
+}
+
+fn set_persistent<K: IntoVal<Env, Val>, V: IntoVal<Env, Val>>(env: &Env, key: &K, value: &V) {
+    let key = key.into_val(env);
+    env.storage().persistent().set(&key, value);
+    extend_persistent_ttl(env, &key);
+}
+
+fn campaign_view(env: &Env, id: u64, now: u64) -> Result<Campaign, ContractError> {
+    let mut campaign = read_campaign(env, id)?;
+    campaign.status = derive_status(now, &campaign);
     Ok(campaign)
 }
 
+fn read_owner(env: &Env) -> Result<Address, ContractError> {
+    env.storage()
+        .instance()
+        .get(&owner_key())
+        .ok_or(ContractError::NotInitialized)
+}
+
+fn set_paused(env: &Env, paused: bool) -> Result<(), ContractError> {
+    extend_instance_ttl(env);
+    let admin = read_admin(env)?;
+    admin.require_auth();
+    env.storage().instance().set(&paused_key(), &paused);
+    if paused {
+        env.events()
+            .publish((symbol_short!("paused"),), PausedEvent { admin });
+    } else {
+        env.events()
+            .publish((symbol_short!("unpaused"),), UnpausedEvent { admin });
+    }
+    Ok(())
+}
+
+fn read_campaign(env: &Env, id: u64) -> Result<Campaign, ContractError> {
+    get_persistent(env, &campaign_key(id)).ok_or(ContractError::CampaignNotFound)
+}
+
 fn write_campaign(env: &Env, campaign: &Campaign) {
-    let key = campaign_key(campaign.id);
-    env.storage().persistent().set(&key, campaign);
-    extend_persistent_ttl(env, &key);
+    set_persistent(env, &campaign_key(campaign.id), campaign);
 }
 
 fn top_donors_key(id: u64) -> (Symbol, u64) {
@@ -364,22 +389,11 @@ fn top_donors_key(id: u64) -> (Symbol, u64) {
 }
 
 fn read_top_donors(env: &Env, id: u64) -> Vec<(Address, i128)> {
-    let key = top_donors_key(id);
-    let donors = env
-        .storage()
-        .persistent()
-        .get(&key)
-        .unwrap_or_else(|| Vec::new(env));
-    if env.storage().persistent().has(&key) {
-        extend_persistent_ttl(env, &key);
-    }
-    donors
+    get_persistent(env, &top_donors_key(id)).unwrap_or_else(|| Vec::new(env))
 }
 
 fn write_top_donors(env: &Env, id: u64, donors: &Vec<(Address, i128)>) {
-    let key = top_donors_key(id);
-    env.storage().persistent().set(&key, donors);
-    extend_persistent_ttl(env, &key);
+    set_persistent(env, &top_donors_key(id), donors);
 }
 
 fn goal_reached_topic(env: &Env) -> Symbol {
@@ -391,18 +405,11 @@ fn creator_campaign_count_key(creator: &Address) -> (Symbol, Address) {
 }
 
 fn read_creator_campaign_count(env: &Env, creator: &Address) -> u32 {
-    let key = creator_campaign_count_key(creator);
-    let count = env.storage().persistent().get(&key).unwrap_or(0);
-    if env.storage().persistent().has(&key) {
-        extend_persistent_ttl(env, &key);
-    }
-    count
+    get_persistent(env, &creator_campaign_count_key(creator)).unwrap_or(0)
 }
 
 fn write_creator_campaign_count(env: &Env, creator: &Address, count: u32) {
-    let key = creator_campaign_count_key(creator);
-    env.storage().persistent().set(&key, &count);
-    extend_persistent_ttl(env, &key);
+    set_persistent(env, &creator_campaign_count_key(creator), &count);
 }
 
 fn donor_contribution_key(campaign_id: u64, donor: &Address) -> (Symbol, u64, Address) {
@@ -410,18 +417,11 @@ fn donor_contribution_key(campaign_id: u64, donor: &Address) -> (Symbol, u64, Ad
 }
 
 fn read_donor_contribution(env: &Env, campaign_id: u64, donor: &Address) -> i128 {
-    let key = donor_contribution_key(campaign_id, donor);
-    let amount = env.storage().persistent().get(&key).unwrap_or(0);
-    if env.storage().persistent().has(&key) {
-        extend_persistent_ttl(env, &key);
-    }
-    amount
+    get_persistent(env, &donor_contribution_key(campaign_id, donor)).unwrap_or(0)
 }
 
 fn write_donor_contribution(env: &Env, campaign_id: u64, donor: &Address, amount: i128) {
-    let key = donor_contribution_key(campaign_id, donor);
-    env.storage().persistent().set(&key, &amount);
-    extend_persistent_ttl(env, &key);
+    set_persistent(env, &donor_contribution_key(campaign_id, donor), &amount);
 }
 
 fn whitelist_key(campaign_id: u64, addr: &Address) -> (Symbol, u64, Address) {
@@ -429,18 +429,11 @@ fn whitelist_key(campaign_id: u64, addr: &Address) -> (Symbol, u64, Address) {
 }
 
 fn read_whitelist(env: &Env, campaign_id: u64, addr: &Address) -> bool {
-    let key = whitelist_key(campaign_id, addr);
-    let allowed = env.storage().persistent().get(&key).unwrap_or(false);
-    if env.storage().persistent().has(&key) {
-        extend_persistent_ttl(env, &key);
-    }
-    allowed
+    get_persistent(env, &whitelist_key(campaign_id, addr)).unwrap_or(false)
 }
 
 fn write_whitelist(env: &Env, campaign_id: u64, addr: &Address, allowed: bool) {
-    let key = whitelist_key(campaign_id, addr);
-    env.storage().persistent().set(&key, &allowed);
-    extend_persistent_ttl(env, &key);
+    set_persistent(env, &whitelist_key(campaign_id, addr), &allowed);
 }
 
 fn update_count_key(id: u64) -> (Symbol, u64) {
@@ -452,33 +445,19 @@ fn update_key(id: u64, idx: u32) -> (Symbol, u64, u32) {
 }
 
 fn read_update_count(env: &Env, id: u64) -> u32 {
-    let key = update_count_key(id);
-    let count = env.storage().persistent().get(&key).unwrap_or(0);
-    if env.storage().persistent().has(&key) {
-        extend_persistent_ttl(env, &key);
-    }
-    count
+    get_persistent(env, &update_count_key(id)).unwrap_or(0)
 }
 
 fn write_update_count(env: &Env, id: u64, count: u32) {
-    let key = update_count_key(id);
-    env.storage().persistent().set(&key, &count);
-    extend_persistent_ttl(env, &key);
+    set_persistent(env, &update_count_key(id), &count);
 }
 
 fn read_update(env: &Env, id: u64, idx: u32) -> Option<Update> {
-    let key = update_key(id, idx);
-    let update: Option<Update> = env.storage().persistent().get(&key);
-    if update.is_some() {
-        extend_persistent_ttl(env, &key);
-    }
-    update
+    get_persistent(env, &update_key(id, idx))
 }
 
 fn write_update(env: &Env, id: u64, idx: u32, update: &Update) {
-    let key = update_key(id, idx);
-    env.storage().persistent().set(&key, update);
-    extend_persistent_ttl(env, &key);
+    set_persistent(env, &update_key(id, idx), update);
 }
 
 fn update_top_donors(
@@ -505,7 +484,7 @@ fn update_top_donors(
     // Find sorted insertion position (descending). Insertion sort is O(5) — constant cost.
     let mut pos = new_donors.len();
     for i in 0..new_donors.len() {
-        if new_donors.get(i).unwrap().1 < cumulative {
+        if new_donors.get(i).ok_or(ContractError::ArithmeticError)?.1 < cumulative {
             pos = i;
             break;
         }
@@ -626,7 +605,10 @@ fn distribute_funds(
     let n = campaign.beneficiaries.len();
     let mut distributed: i128 = 0;
     for i in 1..n {
-        let (addr, share) = campaign.beneficiaries.get(i).unwrap();
+        let (addr, share) = campaign
+            .beneficiaries
+            .get(i)
+            .ok_or(ContractError::InvalidBeneficiary)?;
         let payout = net
             .checked_mul(i128::from(share))
             .ok_or(ContractError::InvalidAmount)?
@@ -636,7 +618,10 @@ fn distribute_funds(
             .checked_add(payout)
             .ok_or(ContractError::InvalidAmount)?;
     }
-    let (first_addr, _) = campaign.beneficiaries.get(0).unwrap();
+    let (first_addr, _) = campaign
+        .beneficiaries
+        .get(0)
+        .ok_or(ContractError::InvalidBeneficiary)?;
     let remainder = net
         .checked_sub(distributed)
         .ok_or(ContractError::InvalidAmount)?;
@@ -683,13 +668,7 @@ impl StellarGiveContract {
     /// # Errors
     /// * `ContractError::NotInitialized` if the platform admin is not initialized.
     pub fn pause(env: Env) -> Result<(), ContractError> {
-        extend_instance_ttl(&env);
-        let admin = read_admin(&env)?;
-        admin.require_auth();
-        env.storage().instance().set(&paused_key(), &true);
-        env.events()
-            .publish((symbol_short!("paused"),), PausedEvent { admin });
-        Ok(())
+        set_paused(&env, true)
     }
 
     /// Unpauses the contract. Only callable by the platform admin.
@@ -703,13 +682,7 @@ impl StellarGiveContract {
     /// # Errors
     /// * `ContractError::NotInitialized` if the platform admin is not initialized.
     pub fn unpause(env: Env) -> Result<(), ContractError> {
-        extend_instance_ttl(&env);
-        let admin = read_admin(&env)?;
-        admin.require_auth();
-        env.storage().instance().set(&paused_key(), &false);
-        env.events()
-            .publish((symbol_short!("unpaused"),), UnpausedEvent { admin });
-        Ok(())
+        set_paused(&env, false)
     }
 
     /// Creates a new fundraising campaign.
@@ -777,16 +750,12 @@ impl StellarGiveContract {
             }
         }
 
-        let mut is_valid = false;
-        let len = metadata_uri.len() as usize;
-        let mut buffer = [0u8; 256];
-        metadata_uri.copy_into_slice(&mut buffer[..len]);
-
-        if (len >= 7 && &buffer[..7] == b"ipfs://") || (len >= 8 && &buffer[..8] == b"https://") {
-            is_valid = true;
-        }
-
-        if !is_valid {
+        let uri = metadata_uri.to_bytes();
+        let valid = (uri.len() >= 7
+            && uri.slice(..7) == soroban_sdk::Bytes::from_slice(&env, b"ipfs://"))
+            || (uri.len() >= 8
+                && uri.slice(..8) == soroban_sdk::Bytes::from_slice(&env, b"https://"));
+        if !valid {
             return Err(ContractError::InvalidMetadataUri);
         }
 
@@ -796,7 +765,7 @@ impl StellarGiveContract {
         }
         // Campaigns longer than one year are rejected so stale campaigns do
         // not linger indefinitely and increase ledger storage pressure.
-        if deadline - now > MAX_DURATION {
+        if deadline.saturating_sub(now) > MAX_DURATION {
             return Err(ContractError::InvalidDuration);
         }
 
@@ -835,7 +804,7 @@ impl StellarGiveContract {
             if share == 0 {
                 return Err(ContractError::InvalidShares);
             }
-            total_bps += u64::from(share);
+            total_bps = total_bps.saturating_add(u64::from(share));
         }
         if total_bps != 10_000 {
             return Err(ContractError::InvalidShares);
@@ -1002,7 +971,10 @@ impl StellarGiveContract {
                 write_campaign(&env, &campaign);
 
                 // Emit AutoClaimed event for the first beneficiary
-                let (first_beneficiary, _) = campaign.beneficiaries.get(0).unwrap();
+                let (first_beneficiary, _) = campaign
+                    .beneficiaries
+                    .get(0)
+                    .ok_or(ContractError::InvalidBeneficiary)?;
                 env.events().publish(
                     (Symbol::new(&env, "autoclaimed"),),
                     AutoClaimedEvent {
@@ -1332,11 +1304,7 @@ impl StellarGiveContract {
     /// * `ContractError::NotInitialized` if the contract owner is not initialized.
     pub fn upgrade(env: Env, new_wasm_hash: soroban_sdk::BytesN<32>) -> Result<(), ContractError> {
         extend_instance_ttl(&env);
-        let owner: Address = env
-            .storage()
-            .instance()
-            .get(&owner_key())
-            .ok_or(ContractError::NotInitialized)?;
+        let owner = read_owner(&env)?;
         owner.require_auth();
         env.deployer()
             .update_current_contract_wasm(new_wasm_hash.clone());
@@ -1358,10 +1326,7 @@ impl StellarGiveContract {
     /// # Errors
     /// * `ContractError::NotInitialized` if the contract owner is not initialized.
     pub fn get_owner(env: Env) -> Result<Address, ContractError> {
-        env.storage()
-            .instance()
-            .get(&owner_key())
-            .ok_or(ContractError::NotInitialized)
+        read_owner(&env)
     }
 
     /// Transfers ownership of the contract to a new address.
@@ -1379,11 +1344,7 @@ impl StellarGiveContract {
     /// * `ContractError::NotInitialized` if the contract owner is not initialized.
     pub fn set_owner(env: Env, new_owner: Address) -> Result<(), ContractError> {
         extend_instance_ttl(&env);
-        let owner: Address = env
-            .storage()
-            .instance()
-            .get(&owner_key())
-            .ok_or(ContractError::NotInitialized)?;
+        let owner = read_owner(&env)?;
         owner.require_auth();
         env.storage().instance().set(&owner_key(), &new_owner);
         env.events()
@@ -1410,9 +1371,8 @@ impl StellarGiveContract {
         let next_id = read_next_id(&env);
         let now = env.ledger().timestamp();
         for id in 1..next_id {
-            if let Ok(mut campaign) = read_campaign(&env, id) {
+            if let Ok(campaign) = campaign_view(&env, id, now) {
                 if campaign.creator == creator {
-                    campaign.status = derive_status(now, &campaign);
                     result.push_back(campaign);
                 }
             }
@@ -1428,7 +1388,7 @@ impl StellarGiveContract {
         let clamped_limit = limit.min(20);
         let mut result = Vec::new(&env);
         let next_id = read_next_id(&env);
-        let last_id = if next_id > 0 { next_id - 1 } else { 0 };
+        let last_id = next_id.saturating_sub(1);
 
         let start_id = match offset.checked_add(1) {
             Some(s) => s,
@@ -1443,8 +1403,7 @@ impl StellarGiveContract {
 
         let now = env.ledger().timestamp();
         for id in start_id..=end_id {
-            if let Ok(mut campaign) = read_campaign(&env, id) {
-                campaign.status = derive_status(now, &campaign);
+            if let Ok(campaign) = campaign_view(&env, id, now) {
                 result.push_back(campaign);
             }
         }
@@ -1471,15 +1430,7 @@ impl StellarGiveContract {
         let mut result = Vec::new(&env);
         let now = env.ledger().timestamp();
         for id in ids.iter() {
-            match read_campaign(&env, id) {
-                Ok(mut campaign) => {
-                    campaign.status = derive_status(now, &campaign);
-                    result.push_back(Some(campaign));
-                }
-                Err(_) => {
-                    result.push_back(None);
-                }
-            }
+            result.push_back(campaign_view(&env, id, now).ok());
         }
         Ok(result)
     }
@@ -1495,9 +1446,7 @@ impl StellarGiveContract {
     /// # Errors
     /// * `ContractError::CampaignNotFound` if no campaign exists with the given ID.
     pub fn get_campaign(env: Env, campaign_id: u64) -> Result<Campaign, ContractError> {
-        let mut campaign = read_campaign(&env, campaign_id)?;
-        campaign.status = derive_status(env.ledger().timestamp(), &campaign);
-        Ok(campaign)
+        campaign_view(&env, campaign_id, env.ledger().timestamp())
     }
 
     /// Returns the total number of campaigns ever created.
@@ -1553,11 +1502,7 @@ impl StellarGiveContract {
         let campaign = read_campaign(&env, campaign_id)?;
         let now = env.ledger().timestamp();
 
-        if now >= campaign.deadline {
-            Ok(0)
-        } else {
-            Ok(campaign.deadline - now)
-        }
+        Ok(campaign.deadline.saturating_sub(now))
     }
 
     /// Adds a batch of addresses to the campaign whitelist.
@@ -1600,7 +1545,7 @@ impl StellarGiveContract {
     ///
     /// # Arguments
     /// * `id` - ID of the campaign.
-    /// * `content` - Content of the update. Must not be empty.
+    /// * `content` - Update text, 1 to MAX_UPDATE_LEN bytes.
     ///
     /// # Returns
     /// `Ok(())` on success.
@@ -1608,16 +1553,16 @@ impl StellarGiveContract {
     /// # Errors
     /// * `ContractError::ContractPaused` if the contract is paused.
     /// * `ContractError::CampaignNotFound` if no campaign exists with the given ID.
-    /// * `ContractError::InvalidUpdateContent` if content is empty.
+    /// * `ContractError::InvalidUpdateContent` if content is empty or exceeds MAX_UPDATE_LEN bytes.
     /// * `ContractError::TooManyUpdates` if 10 updates have already been posted.
     pub fn add_update(env: Env, id: u64, content: String) -> Result<(), ContractError> {
+        if content.is_empty() || content.len() > MAX_UPDATE_LEN {
+            return Err(ContractError::InvalidUpdateContent);
+        }
+
         ensure_not_paused(&env)?;
         let campaign = read_campaign(&env, id)?;
         campaign.creator.require_auth();
-
-        if content.is_empty() {
-            return Err(ContractError::InvalidUpdateContent);
-        }
 
         let count = read_update_count(&env, id);
         if count >= 10 {
@@ -1630,7 +1575,7 @@ impl StellarGiveContract {
         };
 
         write_update(&env, id, count, &update);
-        write_update_count(&env, id, count + 1);
+        write_update_count(&env, id, count.saturating_add(1));
 
         env.events().publish(
             (symbol_short!("update"),),
