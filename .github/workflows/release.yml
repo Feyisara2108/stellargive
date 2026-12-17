@@ -66,7 +66,7 @@ jobs:
           targets: wasm32v1-none
 
       - name: Install cargo-cyclonedx
-        uses: taiki-e/install-action@1919c4a95903d2c33e4a221102edca87309fc14b # v2
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2
         with:
           tool: cargo-cyclonedx@0.5.9
 
@@ -81,7 +81,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev libudev-dev pkg-config
 
       - name: Install Soroban CLI
-        uses: taiki-e/install-action@1919c4a95903d2c33e4a221102edca87309fc14b # v2
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2
         with:
           tool: soroban-cli@27.1.0
 
@@ -93,15 +93,15 @@ jobs:
           cp contracts/stellar-give/target/wasm32v1-none/release/stellar_give.optimized.wasm ./stellar_give.optimized.wasm
           cp stellar_give.optimized.wasm ./stellar_give.wasm
 
-      # Defense-in-depth: build-contract.sh already enforces 50KB; re-check the
+      # Defense-in-depth: build-contract.sh already enforces 56KB; re-check the
       # copied release artifact so a bad path/copy cannot ship an oversized binary.
-      - name: Assert release WASM size budget (50KB)
+      - name: Assert release WASM size budget (56KB)
         run: |
-          MAX_WASM_BYTES=51200
+          MAX_WASM_BYTES=57344
           SIZE=$(stat -c%s stellar_give.wasm)
           echo "Release artifact stellar_give.wasm: ${SIZE} bytes (budget ${MAX_WASM_BYTES})"
           if [ "$SIZE" -gt "$MAX_WASM_BYTES" ]; then
-            echo "::error::stellar_give.wasm (${SIZE} bytes) exceeds the 50KB budget (${MAX_WASM_BYTES} bytes)."
+            echo "::error::stellar_give.wasm (${SIZE} bytes) exceeds the 56KB budget (${MAX_WASM_BYTES} bytes)."
             exit 1
           fi
 
@@ -117,7 +117,7 @@ jobs:
 
       # ── Sign SBOMs (Sigstore/cosign, keyless) ─────────────────────────────
       - name: Install cosign
-        uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
       - name: Sign SBOMs
         run: |

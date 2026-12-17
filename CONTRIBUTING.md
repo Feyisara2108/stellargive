@@ -321,8 +321,8 @@ Our CI workflow automatically uploads these reports to our Codecov dashboard to 
 
 ### Automated WASM Optimization
 
-Contract builds are strictly validated in CI. We enforce a **50KB** maximum limit
-(51200 bytes) on optimized `.wasm` files. The release workflow uploads
+Contract builds are strictly validated in CI. We enforce a **56KB** maximum limit
+(57344 bytes) on optimized `.wasm` files. The release workflow uploads
 `stellar_give.wasm` as a GitHub Actions artifact and attaches it to release tags.
 You can run the optimization check locally using:
 

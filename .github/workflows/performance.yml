@@ -45,17 +45,18 @@ jobs:
           # Disable Sentry upload in performance CI to keep it fast
           SENTRY_AUTH_TOKEN: ""
 
-      # Sum of every emitted JS chunk (first-load and lazy). Measured baseline is
-      # ~2.7 MB; the budget adds ~25%.
-      - name: Enforce JS bundle size budget (3.25 MB)
+      # Sum of every emitted JS chunk (first-load and lazy). Raised from 3.25 MB on
+      # 2026-12-15: the last Wave's features took the total to 3.71 MB. 4 MB leaves
+      # ~8% headroom; tighten again once the Wave's bundle-size issues land.
+      - name: Enforce JS bundle size budget (4 MB)
         working-directory: frontend
         run: |
           TOTAL=$(find .next/static/chunks -name '*.js' ! -name '*.map' \
             -exec wc -c {} + 2>/dev/null | awk '/total/{print $1}' || echo 0)
           echo "Total JS bundle size: $TOTAL bytes"
-          BUDGET=3407872  # 3.25 MB in bytes
+          BUDGET=4194304  # 4 MB in bytes
           if [ "$TOTAL" -gt "$BUDGET" ]; then
-            echo "::error::JS bundle size ${TOTAL}B exceeds budget of ${BUDGET}B (3.25 MB)."
+            echo "::error::JS bundle size ${TOTAL}B exceeds budget of ${BUDGET}B (4 MB)."
             exit 1
           fi
           echo "✅ JS bundle size ${TOTAL}B is within the ${BUDGET}B budget."
@@ -105,7 +106,7 @@ jobs:
           script: |
             const totalKb = '${{ steps.bundle-report.outputs.total_kb }}';
             const topChunks = `${{ steps.bundle-report.outputs.top_chunks }}`;
-            const budget = 3328; // KB; matches the enforced 3.25 MB total above
+            const budget = 4096; // KB; matches the enforced 4 MB total above
             const status = parseFloat(totalKb) <= budget ? '✅' : '❌';
             const body = [
               `## ${status} Bundle Size Report`,

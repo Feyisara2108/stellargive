@@ -210,7 +210,7 @@ ls -l contracts/stellar-give/target/wasm32v1-none/release/stellar_give.wasm cont
 ./scripts/build-contract.sh
 ```
 
-The build script fails explicitly if the optimized artifact is missing or exceeds its 50KB budget.
+The build script fails explicitly if the optimized artifact is missing or exceeds its 56KB budget.
 
 ### Stale `frontend/.env.local` values
 

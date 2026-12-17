@@ -111,7 +111,7 @@ export default function ProfilePage() {
     return (
       <div className="flex flex-col min-h-screen">
         <Navbar />
-        <main className="flex-1 container py-12">
+        <div className="flex-1 container py-12">
           <div className="mx-auto max-w-md text-center space-y-6 py-20">
             <Wallet className="mx-auto h-12 w-12 text-muted-foreground" />
             <div className="space-y-1">
@@ -124,7 +124,7 @@ export default function ProfilePage() {
               <WalletConnect />
             </div>
           </div>
-        </main>
+        </div>
       </div>
     );
   }
@@ -141,7 +141,7 @@ export default function ProfilePage() {
   return (
     <div className="flex flex-col min-h-screen">
       <Navbar />
-      <main className="flex-1 container py-12 space-y-8">
+      <div className="flex-1 container py-12 space-y-8">
         <div className="space-y-1">
           <div className="flex items-center gap-2">
             <UserCircle className="w-6 h-6 text-primary" />
@@ -241,7 +241,7 @@ export default function ProfilePage() {
             {/* Summary cards */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <StatCard
-                icon={<TrendingUp className="h-4 w-4 text-blue-500" />}
+                icon={<TrendingUp className="h-4 w-4 text-primary" />}
                 title="Total Raised (created)"
                 value={`${formatTokenAmount(totalRaised, 7)} XLM`}
               />
@@ -251,7 +251,7 @@ export default function ProfilePage() {
                 value={`${formatTokenAmount(totalDonated, 7)} XLM`}
               />
               <StatCard
-                icon={<Megaphone className="h-4 w-4 text-purple-500" />}
+                icon={<Megaphone className="h-4 w-4 text-warm" />}
                 title="Active Campaigns"
                 value={activeCount.toString()}
               />
@@ -346,7 +346,7 @@ export default function ProfilePage() {
             </Tabs>
           </>
         )}
-      </main>
+      </div>
     </div>
   );
 }

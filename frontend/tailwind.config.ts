@@ -51,6 +51,14 @@ const config: Config = {
           DEFAULT: "hsl(var(--card))",
           foreground: "hsl(var(--card-foreground))",
         },
+        warm: {
+          DEFAULT: "hsl(var(--warm))",
+          foreground: "hsl(var(--warm-foreground))",
+          wash: "hsl(var(--warm-wash))",
+        },
+      },
+      fontFamily: {
+        serif: ["var(--font-serif)", "Georgia", "Cambria", "serif"],
       },
       borderRadius: {
         lg: "var(--radius)",

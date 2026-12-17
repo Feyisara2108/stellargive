@@ -36,11 +36,12 @@ export function CampaignStatusBadge({
       customClasses = "bg-primary/10 text-primary hover:bg-primary/20 border-transparent";
       break;
     case "Active":
-      customClasses = "bg-green-500/20 text-green-500 hover:bg-green-500/30 border-transparent";
+      customClasses =
+        "bg-green-500/20 text-green-700 dark:text-green-400 hover:bg-green-500/30 border-transparent";
       break;
     case "Funded":
     case "Claimed":
-      customClasses = "bg-blue-500/20 text-blue-500 hover:bg-blue-500/30 border-transparent";
+      customClasses = "bg-primary/15 text-primary hover:bg-primary/25 border-transparent";
       break;
     case "Cancelled":
       customClasses =
@@ -76,26 +77,27 @@ export function CampaignStatusBadge({
       threshold: 25,
       label: "25%",
       tooltipText: "25% milestone reached",
-      className:
-        "bg-blue-500/20 text-blue-600 dark:text-blue-400 hover:bg-blue-500/30 border-transparent",
+      className: "bg-primary/15 text-primary hover:bg-primary/25 border-transparent",
     },
     {
       threshold: 50,
       label: "50%",
       tooltipText: "50% milestone reached",
-      className:
-        "bg-indigo-500/20 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-500/30 border-transparent",
+      className: "bg-warm/10 text-warm hover:bg-warm/20 border-transparent",
     },
     {
       threshold: 75,
       label: "75%",
       tooltipText: "75% milestone reached",
-      className:
-        "bg-purple-500/20 text-purple-600 dark:text-purple-400 hover:bg-purple-500/30 border-transparent",
+      className: "bg-warm/20 text-warm hover:bg-warm/30 border-transparent",
     },
     {
       threshold: 100,
-      label: "🎉 Goal Reached",
+      label: (
+        <>
+          <span aria-hidden="true">🎉</span> Goal Reached
+        </>
+      ),
       tooltipText: "100% funded — Goal Reached!",
       className:
         "bg-gradient-to-r from-amber-500 via-emerald-500 to-teal-500 text-white font-extrabold border-transparent shadow-sm hover:brightness-110 animate-pulse motion-reduce:animate-none",
@@ -134,6 +136,7 @@ export function CampaignStatusBadge({
             <Badge
               variant="outline"
               className={`px-2 py-1 rounded text-[10px] font-bold uppercase tracking-wider ${m.className}`}
+              {...(m.threshold === 100 ? { role: "img", "aria-label": "Goal Reached" } : {})}
             >
               {m.label}
             </Badge>
