@@ -27,12 +27,7 @@ fn test_non_whitelisted_donor_rejected() {
         &None,
     );
 
-    let key = (symbol_short!("CMP"), campaign_id);
-    env.as_contract(&client.address, || {
-        let mut campaign: stellar_give::Campaign = env.storage().persistent().get(&key).unwrap();
-        campaign.is_private = true;
-        env.storage().persistent().set(&key, &campaign);
-    });
+    client.set_private(&campaign_id, &true);
 
     let result = client.try_donate(&donor, &campaign_id, &1_000_000, &false, &None);
     assert_eq!(result, Err(Ok(ContractError::NotWhitelisted)));
@@ -57,12 +52,7 @@ fn test_whitelisted_donor_can_donate() {
         &None,
     );
 
-    let key = (symbol_short!("CMP"), campaign_id);
-    env.as_contract(&client.address, || {
-        let mut campaign: stellar_give::Campaign = env.storage().persistent().get(&key).unwrap();
-        campaign.is_private = true;
-        env.storage().persistent().set(&key, &campaign);
-    });
+    client.set_private(&campaign_id, &true);
 
     let another = Address::generate(&env);
     let mut addrs = Vec::new(&env);
@@ -127,12 +117,7 @@ fn test_whitelisted_donor_subject_to_cap() {
         &Some(cap),
     );
 
-    let key = (symbol_short!("CMP"), campaign_id);
-    env.as_contract(&client.address, || {
-        let mut campaign: stellar_give::Campaign = env.storage().persistent().get(&key).unwrap();
-        campaign.is_private = true;
-        env.storage().persistent().set(&key, &campaign);
-    });
+    client.set_private(&campaign_id, &true);
 
     let mut addrs = Vec::new(&env);
     addrs.push_back(donor.clone());
@@ -167,12 +152,7 @@ fn test_non_whitelisted_donor_rejected_with_cap_configured() {
         &Some(cap),
     );
 
-    let key = (symbol_short!("CMP"), campaign_id);
-    env.as_contract(&client.address, || {
-        let mut campaign: stellar_give::Campaign = env.storage().persistent().get(&key).unwrap();
-        campaign.is_private = true;
-        env.storage().persistent().set(&key, &campaign);
-    });
+    client.set_private(&campaign_id, &true);
 
     // Donor is not whitelisted, and tries to donate amount under cap
     let result = client.try_donate(&donor, &campaign_id, &(cap - 1_000_000), &false, &None);
@@ -239,5 +219,62 @@ fn test_add_to_whitelist_exceeding_max_batch_fails() {
         result,
         Err(Ok(ContractError::LimitExceeded)),
         "adding MAX_WHITELIST_BATCH_SIZE + 1 must fail with LimitExceeded"
+    );
+}
+
+#[test]
+fn privacy_requires_creator_auth() {
+    let (env, client, creator, beneficiary, donor, _, token, _) =
+        register_and_setup_without_auth_mock();
+    set_timestamp(&env, 1000);
+    let id = create_default_campaign(
+        &env,
+        &client.mock_all_auths(),
+        &creator,
+        &beneficiary,
+        &token.address,
+        2000,
+    );
+    let result = client
+        .mock_auths(&[MockAuth {
+            address: &donor,
+            invoke: &MockAuthInvoke {
+                contract: &client.address,
+                fn_name: "set_private",
+                args: (id, true).into_val(&env),
+                sub_invokes: &[],
+            },
+        }])
+        .try_set_private(&id, &true);
+    assert_eq!(result, Err(Err(soroban_sdk::InvokeError::Abort)));
+    assert!(!client.get_campaign(&id).is_private);
+}
+
+#[test]
+fn privacy_can_be_reopened_but_not_while_paused() {
+    let (env, client, creator, beneficiary, _, _, token, _) = register_and_setup();
+    set_timestamp(&env, 1000);
+    let id = create_default_campaign(&env, &client, &creator, &beneficiary, &token.address, 2000);
+    client.set_private(&id, &true);
+    client.pause();
+    assert_eq!(
+        client.try_set_private(&id, &false),
+        Err(Ok(ContractError::ContractPaused))
+    );
+    assert!(client.get_campaign(&id).is_private);
+    client.unpause();
+    client.set_private(&id, &false);
+    assert!(!client.get_campaign(&id).is_private);
+}
+
+#[test]
+fn privacy_checks_derived_expiry() {
+    let (env, client, creator, beneficiary, _, _, token, _) = register_and_setup();
+    set_timestamp(&env, 1000);
+    let id = create_default_campaign(&env, &client, &creator, &beneficiary, &token.address, 2000);
+    set_timestamp(&env, 2001);
+    assert_eq!(
+        client.try_set_private(&id, &true),
+        Err(Ok(ContractError::CampaignNotActive))
     );
 }

@@ -412,12 +412,7 @@ fn test_add_to_whitelist_allows_private_campaign_donation() {
         &None,
     );
 
-    env.as_contract(&client.address, || {
-        let key = (symbol_short!("CMP"), campaign_id);
-        let mut campaign: stellar_give::Campaign = env.storage().persistent().get(&key).unwrap();
-        campaign.is_private = true;
-        env.storage().persistent().set(&key, &campaign);
-    });
+    client.set_private(&campaign_id, &true);
 
     let unwhitelisted = Address::generate(&env);
     token_admin.mint(&unwhitelisted, &10_000_000);

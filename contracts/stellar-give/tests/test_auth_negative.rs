@@ -264,3 +264,295 @@ fn test_already_initialized_error_asserted() {
         Err(Ok(stellar_give::ContractError::AlreadyInitialized))
     );
 }
+
+use soroban_sdk::{testutils::AuthorizedFunction, Env, InvokeError, Symbol, Val};
+use stellar_give::StellarGiveContractClient;
+
+fn wrong_signer(env: &Env, contract: &Address, name: &str, args: Vec<Val>) {
+    env.mock_auths(&[MockAuth {
+        address: &Address::generate(env),
+        invoke: &MockAuthInvoke {
+            contract,
+            fn_name: name,
+            args,
+            sub_invokes: &[],
+        },
+    }]);
+}
+
+fn assert_signer(env: &Env, contract: &Address, signer: &Address, name: &str, args: Vec<Val>) {
+    let auths = env.auths();
+    assert_eq!(auths.len(), 1);
+    assert_eq!(&auths[0].0, signer);
+    assert_eq!(
+        auths[0].1.function,
+        AuthorizedFunction::Contract((contract.clone(), Symbol::new(env, name), args))
+    );
+}
+
+#[test]
+fn initialize_wrong_signer() {
+    let (env, client, _, _, _, admin, _, _) = helpers::register_without_initialize();
+    wrong_signer(
+        &env,
+        &client.address,
+        "initialize",
+        (&admin,).into_val(&env),
+    );
+    assert_eq!(client.try_initialize(&admin), Err(Err(InvokeError::Abort)));
+    assert_eq!(
+        client.try_get_owner(),
+        Err(Ok(stellar_give::ContractError::NotInitialized))
+    );
+    client.mock_all_auths().initialize(&admin);
+}
+
+#[test]
+fn initialize_records_admin() {
+    let (env, client, _, _, _, admin, _, _) = helpers::register_without_initialize();
+    client.initialize(&admin);
+    assert_signer(
+        &env,
+        &client.address,
+        &admin,
+        "initialize",
+        (&admin,).into_val(&env),
+    );
+}
+
+fn campaign_args(env: &Env, creator: &Address, beneficiary: &Address, token: &Address) -> Vec<Val> {
+    (
+        creator,
+        helpers::single_ben(env, beneficiary),
+        String::from_str(env, "Test Campaign"),
+        String::from_str(env, "A test campaign description."),
+        String::from_str(env, "https://example.com/meta"),
+        symbol_short!("relief"),
+        10_000_000i128,
+        2000u64,
+        token,
+        None::<i128>,
+    )
+        .into_val(env)
+}
+
+#[test]
+fn create_campaign_wrong_signer() {
+    let (env, client, creator, beneficiary, _, _, token, _) = helpers::register_and_setup();
+    set_timestamp(&env, 1000);
+    let args = campaign_args(&env, &creator, &beneficiary, &token.address);
+    wrong_signer(&env, &client.address, "create_campaign", args.clone());
+    let result = env.try_invoke_contract::<u64, stellar_give::ContractError>(
+        &client.address,
+        &Symbol::new(&env, "create_campaign"),
+        args,
+    );
+    assert_eq!(result, Err(Err(InvokeError::Abort)));
+    assert_eq!(client.get_total_campaigns(), 0);
+    assert!(client.get_campaigns_by_creator(&creator).is_empty());
+}
+
+#[test]
+fn create_campaign_records_creator() {
+    let (env, client, creator, beneficiary, _, _, token, _) = helpers::register_and_setup();
+    set_timestamp(&env, 1000);
+    create_default_campaign(&env, &client, &creator, &beneficiary, &token.address, 2000);
+    assert_signer(
+        &env,
+        &client.address,
+        &creator,
+        "create_campaign",
+        campaign_args(&env, &creator, &beneficiary, &token.address),
+    );
+}
+
+fn campaign_state(
+    env: &Env,
+    client: &StellarGiveContractClient<'_>,
+    token: &soroban_sdk::token::Client<'_>,
+    id: u64,
+    donor: &Address,
+    beneficiary: &Address,
+) -> (
+    i128,
+    i128,
+    i128,
+    i128,
+    Option<i128>,
+    stellar_give::CampaignStatus,
+) {
+    let campaign = client.get_campaign(&id);
+    let contribution = env.as_contract(&client.address, || {
+        env.storage()
+            .persistent()
+            .get(&(symbol_short!("DCON"), id, donor.clone()))
+    });
+    (
+        token.balance(&client.address),
+        token.balance(donor),
+        token.balance(beneficiary),
+        campaign.raised_amount,
+        contribution,
+        campaign.status,
+    )
+}
+
+#[test]
+fn donate_wrong_signer() {
+    let (env, client, creator, beneficiary, donor, _, token, _) = helpers::register_and_setup();
+    set_timestamp(&env, 1000);
+    let id = create_default_campaign(&env, &client, &creator, &beneficiary, &token.address, 2000);
+
+    let state = || campaign_state(&env, &client, &token, id, &donor, &beneficiary);
+    let before = state();
+    wrong_signer(
+        &env,
+        &client.address,
+        "donate",
+        (&donor, &id, &5_000_000i128, &false, &None::<String>).into_val(&env),
+    );
+    assert_eq!(
+        client.try_donate(&donor, &id, &5_000_000i128, &false, &None::<String>),
+        Err(Err(InvokeError::Abort))
+    );
+    assert_eq!(state(), before);
+}
+
+#[test]
+fn donate_records_donor() {
+    let (env, client, creator, beneficiary, donor, _, token, _) = helpers::register_and_setup();
+    set_timestamp(&env, 1000);
+    let id = create_default_campaign(&env, &client, &creator, &beneficiary, &token.address, 2000);
+
+    client.donate(&donor, &id, &5_000_000i128, &false, &None::<String>);
+    assert_signer(
+        &env,
+        &client.address,
+        &donor,
+        "donate",
+        (&donor, &id, &5_000_000i128, &false, &None::<String>).into_val(&env),
+    );
+}
+
+#[test]
+fn claim_funds_wrong_signer() {
+    let (env, client, creator, beneficiary, donor, _, token, _) = helpers::register_and_setup();
+    set_timestamp(&env, 1000);
+    let id = create_default_campaign(&env, &client, &creator, &beneficiary, &token.address, 2000);
+
+    client.donate(&donor, &id, &5_000_000, &false, &None);
+    set_timestamp(&env, 2001);
+
+    let state = || campaign_state(&env, &client, &token, id, &donor, &beneficiary);
+    let before = state();
+    wrong_signer(
+        &env,
+        &client.address,
+        "claim_funds",
+        (&beneficiary, &id).into_val(&env),
+    );
+    assert_eq!(
+        client.try_claim_funds(&beneficiary, &id),
+        Err(Err(InvokeError::Abort))
+    );
+    assert_eq!(state(), before);
+}
+
+#[test]
+fn claim_funds_records_beneficiary() {
+    let (env, client, creator, beneficiary, donor, _, token, _) = helpers::register_and_setup();
+    set_timestamp(&env, 1000);
+    let id = create_default_campaign(&env, &client, &creator, &beneficiary, &token.address, 2000);
+
+    client.donate(&donor, &id, &5_000_000, &false, &None);
+    set_timestamp(&env, 2001);
+    client.claim_funds(&beneficiary, &id);
+    assert_signer(
+        &env,
+        &client.address,
+        &beneficiary,
+        "claim_funds",
+        (&beneficiary, &id).into_val(&env),
+    );
+}
+
+#[test]
+fn refund_wrong_signer() {
+    let (env, client, creator, beneficiary, donor, _, token, _) = helpers::register_and_setup();
+    set_timestamp(&env, 1000);
+    let id = create_default_campaign(&env, &client, &creator, &beneficiary, &token.address, 2000);
+
+    client.donate(&donor, &id, &5_000_000, &false, &None);
+    set_timestamp(&env, 2001);
+
+    let state = || campaign_state(&env, &client, &token, id, &donor, &beneficiary);
+    let before = state();
+    wrong_signer(
+        &env,
+        &client.address,
+        "refund",
+        (&id, &donor).into_val(&env),
+    );
+    assert_eq!(client.try_refund(&id, &donor), Err(Err(InvokeError::Abort)));
+    assert_eq!(state(), before);
+}
+
+#[test]
+fn refund_records_donor() {
+    let (env, client, creator, beneficiary, donor, _, token, _) = helpers::register_and_setup();
+    set_timestamp(&env, 1000);
+    let id = create_default_campaign(&env, &client, &creator, &beneficiary, &token.address, 2000);
+
+    client.donate(&donor, &id, &5_000_000, &false, &None);
+    set_timestamp(&env, 2001);
+    client.refund(&id, &donor);
+    assert_signer(
+        &env,
+        &client.address,
+        &donor,
+        "refund",
+        (&id, &donor).into_val(&env),
+    );
+}
+
+#[test]
+fn claim_refund_wrong_signer() {
+    let (env, client, creator, beneficiary, donor, _, token, _) = helpers::register_and_setup();
+    set_timestamp(&env, 1000);
+    let id = create_default_campaign(&env, &client, &creator, &beneficiary, &token.address, 2000);
+
+    client.donate(&donor, &id, &5_000_000, &false, &None);
+    client.cancel_campaign(&id);
+
+    let state = || campaign_state(&env, &client, &token, id, &donor, &beneficiary);
+    let before = state();
+    wrong_signer(
+        &env,
+        &client.address,
+        "claim_refund",
+        (&donor, &id).into_val(&env),
+    );
+    assert_eq!(
+        client.try_claim_refund(&donor, &id),
+        Err(Err(InvokeError::Abort))
+    );
+    assert_eq!(state(), before);
+}
+
+#[test]
+fn claim_refund_records_donor() {
+    let (env, client, creator, beneficiary, donor, _, token, _) = helpers::register_and_setup();
+    set_timestamp(&env, 1000);
+    let id = create_default_campaign(&env, &client, &creator, &beneficiary, &token.address, 2000);
+
+    client.donate(&donor, &id, &5_000_000, &false, &None);
+    client.cancel_campaign(&id);
+    client.claim_refund(&donor, &id);
+    assert_signer(
+        &env,
+        &client.address,
+        &donor,
+        "claim_refund",
+        (&donor, &id).into_val(&env),
+    );
+}

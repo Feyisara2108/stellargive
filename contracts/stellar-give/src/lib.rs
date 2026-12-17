@@ -1139,7 +1139,7 @@ impl StellarGiveContract {
     /// * `ContractError::CampaignNotFound` if no campaign exists with the given ID.
     /// * `ContractError::AlreadyClaimed` if funds have already been claimed.
     /// * `ContractError::Unauthorized` if the caller is neither creator nor beneficiary.
-    /// * `ContractError::ClaimNotAllowed` if the campaign has not reached its target and has not expired.
+    /// * `ContractError::ClaimNotAllowed` if cancelled or still active.
     /// * `ContractError::NothingToClaim` if the raised amount is zero.
     pub fn claim_funds(
         env: Env,
@@ -1147,7 +1147,6 @@ impl StellarGiveContract {
         campaign_id: u64,
     ) -> Result<i128, ContractError> {
         ensure_not_paused(&env)?;
-        beneficiary.require_auth();
 
         let mut campaign = read_campaign(&env, campaign_id)?;
         sync_status(&env, &mut campaign);
@@ -1155,6 +1154,11 @@ impl StellarGiveContract {
         if campaign.status == CampaignStatus::Claimed {
             return Err(ContractError::AlreadyClaimed);
         }
+
+        if campaign.status == CampaignStatus::Cancelled {
+            return Err(ContractError::ClaimNotAllowed);
+        }
+        beneficiary.require_auth();
 
         let is_beneficiary = campaign
             .beneficiaries
@@ -1503,6 +1507,20 @@ impl StellarGiveContract {
         let now = env.ledger().timestamp();
 
         Ok(campaign.deadline.saturating_sub(now))
+    }
+
+    /// Restricts donations to whitelisted addresses while private.
+    pub fn set_private(env: Env, id: u64, is_private: bool) -> Result<(), ContractError> {
+        ensure_not_paused(&env)?;
+        let mut campaign = read_campaign(&env, id)?;
+        campaign.creator.require_auth();
+        sync_status(&env, &mut campaign);
+        if campaign.status != CampaignStatus::Active {
+            return Err(ContractError::CampaignNotActive);
+        }
+        campaign.is_private = is_private;
+        write_campaign(&env, &campaign);
+        Ok(())
     }
 
     /// Adds a batch of addresses to the campaign whitelist.
@@ -1965,13 +1983,7 @@ mod private_internals {
         // Public campaign should accept any donor
         client.donate(&donor, &campaign_id, &1_000_000, &false, &None);
 
-        // Turn campaign private by toggling storage directly (creator action).
-        // The internal storage helpers must run inside the contract context.
-        env.as_contract(&client.address, || {
-            let mut campaign = read_campaign(&env, campaign_id).unwrap();
-            campaign.is_private = true;
-            write_campaign(&env, &campaign);
-        });
+        client.set_private(&campaign_id, &true);
 
         // Non-whitelisted donor should be rejected
         let another = Address::generate(&env);

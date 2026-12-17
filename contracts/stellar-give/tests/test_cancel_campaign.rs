@@ -170,3 +170,50 @@ fn cancel_campaign_rejects_after_claim() {
     let result = client.try_cancel_campaign(&campaign_id);
     assert_eq!(result, Err(Ok(ContractError::CampaignNotActive)));
 }
+
+#[test]
+fn cancelled_campaign_preserves_refunds_after_deadline() {
+    let (env, client, creator, beneficiary, donor, _, token, _) = register_and_setup();
+    set_timestamp(&env, 1000);
+    let id = helpers::create_default_campaign(
+        &env,
+        &client,
+        &creator,
+        &beneficiary,
+        &token.address,
+        2000,
+    );
+    let before = token.balance(&donor);
+    client.donate(&donor, &id, &5_000_000, &false, &None);
+    client.cancel_campaign(&id);
+    let held = token.balance(&client.address);
+    set_timestamp(&env, 2001);
+    for caller in [&creator, &beneficiary] {
+        assert_eq!(
+            client.try_claim_funds(caller, &id),
+            Err(Ok(ContractError::ClaimNotAllowed))
+        );
+        assert_eq!(token.balance(&client.address), held);
+    }
+    assert_eq!(client.claim_refund(&donor, &id), 5_000_000);
+    assert_eq!(token.balance(&donor), before);
+}
+
+#[test]
+fn cancelled_campaign_rejects_claim_before_deadline() {
+    let (env, client, creator, beneficiary, _, _, token, _) = register_and_setup();
+    set_timestamp(&env, 1000);
+    let id = helpers::create_default_campaign(
+        &env,
+        &client,
+        &creator,
+        &beneficiary,
+        &token.address,
+        2000,
+    );
+    client.cancel_campaign(&id);
+    assert_eq!(
+        client.try_claim_funds(&creator, &id),
+        Err(Ok(ContractError::ClaimNotAllowed))
+    );
+}
