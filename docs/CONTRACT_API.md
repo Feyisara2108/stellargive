@@ -695,8 +695,8 @@ pub fn add_update(env: Env, id: u64, content: String) -> Result<(), ContractErro
 
 - Arguments: `id`, the campaign ID; `content`, the update text. The creator must authenticate.
 - Returns: `Ok(())` after storing the update and publishing the update event.
-- Limit: at most 10 updates per campaign; content must be non-empty.
-- Errors: `ContractPaused` while paused; `CampaignNotFound` if the campaign does not exist; `Unauthorized` if the caller is not the creator; `InvalidUpdateContent` for empty content; `TooManyUpdates` after 10 updates.
+- Limit: at most 10 updates per campaign; content must be 1 to `MAX_UPDATE_LEN` (500) bytes.
+- Errors: `ContractPaused` while paused; `CampaignNotFound` if the campaign does not exist; `Unauthorized` if the caller is not the creator; `InvalidUpdateContent` for empty content or content over 500 bytes; `TooManyUpdates` after 10 updates.
 
 ### get_updates
 
@@ -771,6 +771,7 @@ This read-time value is not always written back to persistent storage. Stored `s
 | `MAX_TITLE_LEN` | `50` | Maximum title length |
 | `MAX_DESCRIPTION_LENGTH` | `500` | Maximum description length |
 | `MAX_METADATA_URI_LEN` | `256` | Maximum metadata URI length |
+| `MAX_UPDATE_LEN` | `500` | Maximum campaign update length in bytes |
 | `MAX_COMMENT_LEN` | `250` | Maximum donation comment length |
 | `CREATION_FEE_STROOPS` | `100_000` | Campaign creation fee, in stroops |
 
@@ -807,7 +808,7 @@ The table contains all 37 `ContractError` variants. Numeric codes are the contra
 | 23 | `LimitExceeded` | Creator or batch/API limit is exceeded. |
 | 24 | `InvalidTitle` | Title exceeds `MAX_TITLE_LEN`. |
 | 25 | `CreationFeeTransferFailed` | The campaign creation fee transfer fails. |
-| 26 | `InvalidUpdateContent` | Campaign update content is empty. |
+| 26 | `InvalidUpdateContent` | Campaign update content is empty or exceeds 500 bytes. |
 | 27 | `TooManyUpdates` | A campaign already has 10 updates. |
 | 28 | `InvalidBeneficiary` | The contract address is named as a beneficiary. |
 | 29 | `CommentTooLong` | Donation comment exceeds `MAX_COMMENT_LEN`. |
