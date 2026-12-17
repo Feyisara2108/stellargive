@@ -242,3 +242,31 @@ fn test_anonymous_donation_attributed_to_sentinel_not_real_donor() {
         "the real donor address must not appear on the leaderboard"
     );
 }
+
+#[test]
+fn test_two_anonymous_donors_share_one_combined_sentinel_entry() {
+    let (env, client, creator, beneficiary, _donor, _admin, token_client, token_admin_client) =
+        register_and_setup();
+    set_timestamp(&env, 1_000);
+
+    let campaign_id =
+        create_leaderboard_campaign(&env, &client, &creator, &beneficiary, &token_client.address);
+
+    let first = Address::generate(&env);
+    let second = Address::generate(&env);
+    token_admin_client.mint(&first, &3_000_000);
+    token_admin_client.mint(&second, &4_000_000);
+
+    client.donate(&first, &campaign_id, &3_000_000, &true, &None);
+    client.donate(&second, &campaign_id, &4_000_000, &true, &None);
+
+    let top = client.get_top_donors(&campaign_id);
+    assert_eq!(top.len(), 1, "both anonymous donors share one entry");
+
+    let sentinel = Address::from_string(&String::from_str(&env, ANONYMOUS_SENTINEL));
+    let (addr, total) = top.get(0).unwrap();
+    assert_eq!(addr, sentinel);
+    assert_eq!(total, 7_000_000, "sentinel entry holds the combined total");
+    assert_ne!(addr, first);
+    assert_ne!(addr, second);
+}

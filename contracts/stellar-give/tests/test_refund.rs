@@ -450,3 +450,102 @@ fn test_refund_returns_transfer_failed_and_leaves_contribution_unchanged() {
     assert!(retry.is_ok(), "refund must succeed once escrow is refilled");
     assert_eq!(client.get_campaign(&campaign_id).raised_amount, 0);
 }
+
+// ── anonymous donors can still recover their money ─────────────────────────
+
+/// Returns the payload of the last `refund` event emitted by the contract.
+fn last_refund_event(
+    env: &soroban_sdk::Env,
+    contract: &soroban_sdk::Address,
+) -> stellar_give::RefundEvent {
+    use soroban_sdk::{Symbol, TryFromVal};
+
+    let event = helpers::get_events(env)
+        .into_iter()
+        .filter(|(addr, topics, _)| {
+            addr == contract
+                && topics
+                    .get(0)
+                    .and_then(|t| Symbol::try_from_val(env, &t).ok())
+                    == Some(symbol_short!("refund"))
+        })
+        .last()
+        .expect("refund event must be emitted");
+    stellar_give::RefundEvent::try_from_val(env, &event.2).expect("event must decode")
+}
+
+#[test]
+fn test_anonymous_donor_recovers_exact_amount_via_refund_on_expired_campaign() {
+    let (env, client, creator, beneficiary, donor, _admin, token_client, _) = register_and_setup();
+    set_timestamp(&env, 1_000);
+
+    let campaign_id = create_default_campaign(
+        &env,
+        &client,
+        &creator,
+        &beneficiary,
+        &token_client.address,
+        2_000,
+    );
+    let before = token_client.balance(&donor);
+    let amount = 3_000_000_i128;
+    client.donate(&donor, &campaign_id, &amount, &true, &None);
+    assert_eq!(token_client.balance(&donor), before - amount);
+
+    set_timestamp(&env, 3_000);
+    client.refund(&campaign_id, &donor);
+    // Events are only retained for the latest invocation, so read them first.
+    let payload = last_refund_event(&env, &client.address);
+
+    assert_eq!(
+        token_client.balance(&donor),
+        before,
+        "anonymous donor must get back exactly what they gave"
+    );
+    assert_eq!(client.get_campaign(&campaign_id).raised_amount, 0);
+
+    assert_eq!(payload.campaign_id, campaign_id);
+    assert_eq!(payload.donor, donor, "refund event carries the real donor");
+    assert_eq!(payload.amount, amount);
+
+    // The contribution is spent: a second refund finds nothing.
+    assert_eq!(
+        client.try_refund(&campaign_id, &donor),
+        Err(Ok(ContractError::NothingToRefund))
+    );
+}
+
+#[test]
+fn test_anonymous_donor_recovers_exact_amount_via_claim_refund_on_cancelled_campaign() {
+    let (env, client, creator, beneficiary, donor, _admin, token_client, _) = register_and_setup();
+    set_timestamp(&env, 1_000);
+
+    let campaign_id = create_default_campaign(
+        &env,
+        &client,
+        &creator,
+        &beneficiary,
+        &token_client.address,
+        2_000,
+    );
+    let before = token_client.balance(&donor);
+    let amount = 3_000_000_i128;
+    client.donate(&donor, &campaign_id, &amount, &true, &None);
+
+    client.cancel_campaign(&campaign_id);
+    let refunded = client.claim_refund(&donor, &campaign_id);
+    let payload = last_refund_event(&env, &client.address);
+
+    assert_eq!(refunded, amount);
+    assert_eq!(token_client.balance(&donor), before);
+    assert_eq!(client.get_campaign(&campaign_id).raised_amount, 0);
+
+    assert_eq!(payload.campaign_id, campaign_id);
+    assert_eq!(payload.donor, donor, "refund event carries the real donor");
+    assert_eq!(payload.amount, amount);
+
+    assert_eq!(
+        client.try_claim_refund(&donor, &campaign_id),
+        Err(Ok(ContractError::NothingToRefund))
+    );
+}
