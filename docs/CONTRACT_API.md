@@ -6,7 +6,10 @@ This document describes the [`stellar-give`](../contracts/stellar-give/src/lib.r
 
 The contract exposes 23 public methods, including campaign creation and browsing, donations and claims, refund and whitelist operations, updates, administrative controls, and read helpers.
 
-All state-changing methods require caller authentication via `require_auth()`.
+Methods that require a signature call `Address::require_auth()`. A missing or
+invalid signature is a Soroban host authorization failure, not a
+`ContractError::Unauthorized`. `claim_funds` returns `Unauthorized` only when
+an authenticated caller is neither the campaign creator nor a beneficiary.
 
 ## Method Reference
 
@@ -36,7 +39,8 @@ Returns
 Errors
 
 - `AlreadyInitialized` if admin is already set in persistent storage.
-- `Unauthorized` if `admin` is not authenticated.
+
+An unauthenticated `admin` is rejected by Soroban host authorization.
 
 Example illustrative invocation (not executed):
 
@@ -74,7 +78,8 @@ Returns
 Errors
 
 - `NotInitialized` if the platform administrator is not set.
-- `Unauthorized` if the caller is not the platform administrator.
+
+An unauthenticated administrator is rejected by Soroban host authorization.
 
 Example illustrative invocation (not executed):
 
@@ -110,7 +115,8 @@ Returns
 Errors
 
 - `NotInitialized` if the platform administrator is not set.
-- `Unauthorized` if the caller is not the platform administrator.
+
+An unauthenticated administrator is rejected by Soroban host authorization.
 
 Example illustrative invocation (not executed):
 
@@ -158,7 +164,8 @@ Arguments
 
 Authorization
 
-- `creator` must authenticate the call via `creator.require_auth()`.
+- `creator` must authenticate the call via `creator.require_auth()`. A missing
+  or invalid signature is rejected by Soroban host authorization.
 
 Emitted events
 
@@ -171,21 +178,27 @@ Returns
 Errors
 
 - `ContractPaused` while the contract is paused.
-- `Unauthorized` if `creator` is not authenticated.
 - `EmptyTitle` if the title is empty.
-- `InvalidTitle` if the title exceeds 50 characters.
 - `DescriptionTooLong` if the description exceeds 500 characters.
-- `MetadataUriTooLong` if the metadata URI exceeds 256 characters.
-- `InvalidMetadataUri` if the metadata URI is neither `https://` nor `ipfs://`.
-- `InvalidCategory` if `category` is not one of the six allowed symbols.
+- `InvalidTitle` if the title exceeds 50 characters.
 - `TargetTooLow` if `target_amount` is below 10,000,000 stroops.
+- `MetadataUriTooLong` if the metadata URI exceeds 256 characters.
+- `InvalidCategory` if `category` is not one of the six allowed symbols.
+- `InvalidAmount` if `max_per_donor` is below `MIN_DONATION` or checked ID
+  arithmetic overflows.
+- `InvalidMetadataUri` if the metadata URI is neither `https://` nor `ipfs://`.
 - `InvalidDeadline` if the deadline is not strictly in the future.
 - `InvalidDuration` if the deadline is more than one year away.
 - `InvalidToken` if the accepted token contract is not compatible.
-- `LimitExceeded` if the creator already has 10 campaigns or another documented limit is exceeded.
+- `LimitExceeded` if the creator already has 10 campaigns or the beneficiary
+  limit is exceeded.
+- `NotInitialized` if the platform administrator is not set.
 - `CreationFeeTransferFailed` if the 100,000-stroop creation fee cannot be transferred.
 - `InvalidShares` if beneficiaries are empty or shares do not sum to `10_000`.
 - `InvalidBeneficiary` if the contract address is included as a beneficiary.
+- `ArithmeticError` if updating the creator's campaign count overflows.
+
+An unauthenticated `creator` is rejected by Soroban host authorization.
 
 Example illustrative invocation (not executed):
 
@@ -234,7 +247,8 @@ Arguments
 
 Authorization
 
-- `donor` must authenticate the call via `donor.require_auth()`.
+- `donor` must authenticate the call via `donor.require_auth()`. A missing or
+  invalid signature is rejected by Soroban host authorization.
 
 Emitted events
 
@@ -249,13 +263,20 @@ Returns
 Errors
 
 - `ContractPaused` while the contract is paused.
-- `Unauthorized` if `donor` is not authenticated.
-- `InvalidAmount` if `amount <= 0`.
+- `InvalidAmount` if `amount` is below `MIN_DONATION`.
+- `CommentTooLong` if a comment exceeds `MAX_COMMENT_LEN` (250 characters).
+- `ReentrancyDetected` if the reentrancy lock is already held.
 - `CampaignNotFound` if the campaign ID does not exist.
 - `CampaignNotActive` if the campaign is not currently active.
-- `TokenTransferFailed` if the token transfer from donor to contract fails.
+- `NotWhitelisted` if the donor is not on a private campaign's whitelist.
+- `ArithmeticError` if donor or campaign accounting overflows.
 - `ExceedsDonorCap` if the total donation would exceed `max_per_donor`.
-- `CommentTooLong` if a comment exceeds `MAX_COMMENT_LEN` (250 characters).
+- `TokenTransferFailed` if the token transfer from donor to contract fails.
+- `NotInitialized` if the platform administrator is missing when a donation
+  triggers automatic settlement.
+- `InvalidAmount` if payout arithmetic overflows during automatic settlement.
+- `InvalidBeneficiary` if a beneficiary payout entry is missing during
+  automatic settlement.
 
 Example illustrative invocation (not executed):
 
@@ -285,7 +306,9 @@ Arguments
 
 Authorization
 
-- Campaign `creator` must authenticate the call via `campaign.creator.require_auth()`.
+- Campaign `creator` must authenticate the call via
+  `campaign.creator.require_auth()`. A missing or invalid signature is rejected
+  by Soroban host authorization.
 
 Emitted events
 
@@ -299,8 +322,9 @@ Errors
 
 - `ContractPaused` while the contract is paused.
 - `CampaignNotFound` if the campaign ID does not exist.
-- `Unauthorized` if the caller is not the campaign creator.
 - `CampaignNotActive` if the campaign derived status is not `Active`.
+
+An unauthenticated campaign creator is rejected by Soroban host authorization.
 
 Example illustrative invocation (not executed):
 
@@ -325,7 +349,8 @@ Arguments
 
 Authorization
 
-- `donor` must authenticate the call via `donor.require_auth()`.
+- `donor` must authenticate the call via `donor.require_auth()`. A missing or
+  invalid signature is rejected by Soroban host authorization.
 
 Emitted events
 
@@ -337,13 +362,14 @@ Returns
 
 Errors
 
-- `Unauthorized` if `donor` is not authenticated.
 - `CampaignNotFound` if the campaign ID does not exist.
 - `CampaignNotCancelled` if the campaign status is not `Cancelled`.
 - `NothingToRefund` if the donor has no recorded contribution remaining.
+- `ReentrancyDetected` if the reentrancy lock is already held.
 - `ArithmeticError` if campaign raised_amount arithmetic underflows.
 - `RefundTransferFailed` if the token transfer to the donor fails.
-- `ReentrancyDetected` if the reentrancy lock is already held.
+
+An unauthenticated `donor` is rejected by Soroban host authorization.
 
 Example illustrative invocation (not executed):
 
@@ -375,7 +401,9 @@ Arguments
 
 Authorization
 
-- `beneficiary` must call `require_auth()`. The caller must be either the campaign creator or one of the configured beneficiaries.
+- `beneficiary` must call `require_auth()`. A missing or invalid signature is
+  rejected by Soroban host authorization. The authenticated caller must be
+  either the campaign creator or one of the configured beneficiaries.
 
 Emitted events
 
@@ -389,12 +417,18 @@ Returns
 Errors
 
 - `ContractPaused` while the contract is paused.
-- `Unauthorized` if `caller` is neither the campaign creator nor a beneficiary.
 - `CampaignNotFound` if the campaign ID does not exist.
 - `AlreadyClaimed` if funds have already been claimed.
 - `ClaimNotAllowed` if the campaign is cancelled or still active.
+- `Unauthorized` if the authenticated caller is neither the campaign creator nor a beneficiary.
 - `NothingToClaim` if there is no raised amount to distribute.
-- `TokenTransferFailed` if a payout transfer fails during distribution.
+- `ReentrancyDetected` if the reentrancy lock is already held.
+- `NotInitialized` if the platform administrator is missing.
+- `InvalidAmount` if fee or payout arithmetic overflows.
+- `InvalidBeneficiary` if a beneficiary payout entry is missing.
+
+Payouts use the token client's panicking `transfer`, not `try_transfer`. A
+failed payout traps and does not return `TokenTransferFailed`.
 
 Example illustrative invocation (not executed):
 
@@ -422,7 +456,8 @@ Arguments
 
 Authorization
 
-- `donor` must authenticate the call via `donor.require_auth()`.
+- `donor` must authenticate the call via `donor.require_auth()`. A missing or
+  invalid signature is rejected by Soroban host authorization.
 
 Emitted events
 
@@ -435,13 +470,12 @@ Returns
 Errors
 
 - `ContractPaused` while the contract is paused.
-- `Unauthorized` if `donor` is not authenticated.
+- `ReentrancyDetected` if the reentrancy lock is already held.
 - `CampaignNotFound` if the campaign ID does not exist.
 - `RefundNotAllowed` if the campaign status is not `Expired` or if `raised_amount >= target_amount`.
 - `NothingToRefund` if the donor has no recorded contribution remaining.
-- `RefundTransferFailed` if the token transfer to the donor fails.
 - `ArithmeticError` if campaign raised_amount underflows.
-- `ReentrancyDetected` if the reentrancy lock is already held.
+- `RefundTransferFailed` if the token transfer to the donor fails.
 
 Example illustrative invocation (not executed):
 
@@ -481,7 +515,8 @@ Returns
 Errors
 
 - `NotInitialized` if the contract is not initialized.
-- `Unauthorized` if caller is not the owner.
+
+An unauthenticated owner is rejected by Soroban host authorization.
 
 Example illustrative invocation (not executed):
 
@@ -555,7 +590,8 @@ Returns
 Errors
 
 - `NotInitialized` if the contract is not initialized.
-- `Unauthorized` if caller is not the current owner.
+
+An unauthenticated owner is rejected by Soroban host authorization.
 
 Example illustrative invocation (not executed):
 
@@ -685,7 +721,13 @@ pub fn set_private(env: Env, id: u64, is_private: bool) -> Result<(), ContractEr
 
 Only the creator can change an active campaign's privacy. Pass `true` to restrict donations to whitelisted addresses or `false` to reopen donations. Existing whitelist entries are preserved.
 
-Errors include `ContractPaused`, `CampaignNotFound` and `CampaignNotActive`.
+Errors:
+
+- `ContractPaused` while the contract is paused.
+- `CampaignNotFound` if the campaign ID does not exist.
+- `CampaignNotActive` if the campaign derived status is not `Active`.
+
+An unauthenticated campaign creator is rejected by Soroban host authorization.
 
 ### add_to_whitelist
 
@@ -696,7 +738,11 @@ pub fn add_to_whitelist(env: Env, id: u64, addresses: Vec<Address>) -> Result<()
 - Arguments: `id`, the campaign ID; `addresses`, the addresses to allow.
 - Returns: `Ok(())` after writing whitelist entries.
 - Limit: no fixed batch-size limit is implemented.
-- Errors: `CampaignNotFound` if the campaign does not exist; `Unauthorized` if the caller is not the campaign creator.
+- Errors: `ContractPaused` while paused; `LimitExceeded` if more than 50
+  addresses are supplied; `CampaignNotFound` if the campaign does not exist.
+
+  The campaign creator must authenticate. A missing or invalid signature is
+  rejected by Soroban host authorization.
 
 ### add_update
 
@@ -707,7 +753,12 @@ pub fn add_update(env: Env, id: u64, content: String) -> Result<(), ContractErro
 - Arguments: `id`, the campaign ID; `content`, the update text. The creator must authenticate.
 - Returns: `Ok(())` after storing the update and publishing the update event.
 - Limit: at most 10 updates per campaign; content must be 1 to `MAX_UPDATE_LEN` (500) bytes.
-- Errors: `ContractPaused` while paused; `CampaignNotFound` if the campaign does not exist; `Unauthorized` if the caller is not the creator; `InvalidUpdateContent` for empty content or content over 500 bytes; `TooManyUpdates` after 10 updates.
+- Errors: `InvalidUpdateContent` for empty content or content over 500 bytes;
+  `ContractPaused` while paused; `CampaignNotFound` if the campaign does not
+  exist; `TooManyUpdates` after 10 updates.
+
+  The campaign creator must authenticate. A missing or invalid signature is
+  rejected by Soroban host authorization.
 
 ### get_updates
 
@@ -795,9 +846,9 @@ The table contains all 37 `ContractError` variants. Numeric codes are the contra
 
 | Code | Variant | Trigger condition |
 |---:|---|---|
-| 1 | `Unauthorized` | Caller is not authorized for the requested operation. |
+| 1 | `Unauthorized` | An authenticated `claim_funds` caller is neither the campaign creator nor a beneficiary. |
 | 2 | `InvalidDeadline` | Campaign deadline is not strictly in the future. |
-| 3 | `InvalidAmount` | Amount is non-positive or arithmetic/ID arithmetic overflow occurs. |
+| 3 | `InvalidAmount` | Donation or `max_per_donor` is below `MIN_DONATION`, or payout/ID arithmetic overflows. |
 | 4 | `CampaignNotFound` | No campaign exists for the requested ID. |
 | 5 | `InvalidToken` | Accepted token contract does not expose the required interface. |
 | 6 | `CampaignNotActive` | Donation, cancellation or a privacy change is attempted when the campaign is not active. |
@@ -807,7 +858,7 @@ The table contains all 37 `ContractError` variants. Numeric codes are the contra
 | 10 | `EmptyTitle` | Campaign title is empty. |
 | 11 | `NothingToClaim` | Claim is attempted with no raised amount. |
 | 12 | `InvalidShares` | Beneficiary list is empty or shares do not sum to 10,000. |
-| 13 | `TokenTransferFailed` | Donation or claim token transfer fails. |
+| 13 | `TokenTransferFailed` | A donation token transfer fails. Claim payout transfers trap on failure instead of returning this error. |
 | 14 | `NotInitialized` | Required initialized owner/admin state is absent. |
 | 15 | `AlreadyInitialized` | Persistent admin state exists before initialization. |
 | 16 | `InvalidDuration` | Campaign deadline is more than `MAX_DURATION` seconds away. |
