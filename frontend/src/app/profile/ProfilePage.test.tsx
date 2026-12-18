@@ -6,12 +6,6 @@ import { NATIVE_XLM_CONTRACT_ID } from "@/lib/tokens";
 // Valid 56-char G-address so the page's donor matching accepts it.
 const { TEST_ADDRESS } = vi.hoisted(() => ({ TEST_ADDRESS: "G" + "B".repeat(55) }));
 
-// Mock @sentry/nextjs
-vi.mock("@sentry/nextjs", () => ({
-  setUser: vi.fn(),
-  init: vi.fn(),
-}));
-
 // Mock @stellar/stellar-sdk
 vi.mock("@stellar/stellar-sdk", async (importActual) => {
   const actual = await importActual<typeof import("@stellar/stellar-sdk")>();

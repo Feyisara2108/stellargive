@@ -16,6 +16,58 @@ to their GitHub issues so completion is tracked correctly:
 
 Implementation originally landed in [#1169](https://github.com/Feyisara2108/stellargive/pull/1169); this follow-up ensures the issues are closed with the required `Closes` keywords so Wave can mark them complete.
 
+## Contract size
+
+`scripts/wasm-size-report.sh` builds the optimized contract, then prints:
+
+- the payload size of every wasm section (code, data, and each custom section)
+- the total UTF-8 size of `doc` strings in the contract spec
+- the code-body size of each exported `pub fn` in `contracts/stellar-give/src/lib.rs`
+
+It uses Python's standard library to read the wasm binary and the Stellar CLI (`stellar contract info interface`) for the spec. No extra Cargo or npm package is required. The script exits non-zero if `python3` or the Stellar CLI is missing, or if an exported contract function has no code body.
+
+```bash
+bash scripts/wasm-size-report.sh
+```
+
+### Baseline on main (2026-12-17)
+
+Measured on `main` at `573834e`, before the rustdoc reduction in this change. Optimized wasm: **51,193 bytes**. Spec `doc` strings: **12,718 bytes** (164 strings).
+
+| Section | Bytes |
+|---|---:|
+| type | 244 |
+| import | 235 |
+| function | 137 |
+| table | 5 |
+| memory | 3 |
+| global | 17 |
+| export | 357 |
+| element | 19 |
+| data count | 1 |
+| code | 30,159 |
+| data | 2,247 |
+| custom:contractspecv0 | 17,583 |
+| custom:contractenvmetav0 | 30 |
+| custom:contractmetav0 | 111 |
+
+Top 10 exported functions by code-body size:
+
+| Function | Code bytes |
+|---|---:|
+| `donate` | 2,772 |
+| `create_campaign` | 2,255 |
+| `claim_funds` | 1,180 |
+| `add_update` | 667 |
+| `refund` | 619 |
+| `claim_refund` | 614 |
+| `get_campaigns` | 545 |
+| `add_to_whitelist` | 531 |
+| `get_updates` | 520 |
+| `cancel_campaign` | 421 |
+
+Re-run the script to see the current build. The table above is the pre-change baseline, not the size after this pull request.
+
 ## Stress test (testnet)
 
 `scripts/stress-test.js` funds 100 temporary accounts, creates a campaign, and

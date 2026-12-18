@@ -7,12 +7,6 @@ import { setMockCampaigns } from "@/mocks/handlers";
 import { buildCampaign } from "@/test/factories";
 import React from "react";
 
-// Mock @sentry/nextjs
-vi.mock("@sentry/nextjs", () => ({
-  setUser: vi.fn(),
-  init: vi.fn(),
-}));
-
 // Mock CampaignCard to keep it simple
 vi.mock("@/components/CampaignCard", () => ({
   CampaignCard: ({ campaign }: any) => <div data-testid="campaign-card">{campaign.title}</div>,
