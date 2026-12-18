@@ -536,7 +536,8 @@ data:   ScVec([
 
 ### Indexing notes
 
-- State mutations (`create_campaign`, `donate`, `cancel_campaign`, `claim_funds`, `refund`, `add_update`) are blocked while paused.
+- State mutations (`create_campaign`, `donate`, `cancel_campaign`, `claim_funds`,
+  `refund`, `add_update`, and `add_to_whitelist`) are blocked while paused.
 
 ---
 

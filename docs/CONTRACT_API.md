@@ -160,7 +160,9 @@ Arguments
 - `max_per_donor` - Optional maximum total contribution per donor, in stroops. `None` means no donor cap.
 
 > [!WARNING]
-> **No ownership verification:** The contract only validates metadata/social URL prefixes and shape. There is no on-chain cryptographic verification of ownership. These links are informational only.
+> **No ownership verification:** The contract checks only that the metadata URI
+> is at most 256 characters and starts with `https://` or `ipfs://`; it does not
+> verify ownership of the linked resource.
 
 Authorization
 
@@ -674,7 +676,7 @@ pub fn get_campaigns_by_creator(env: Env, creator: Address) -> Vec<Campaign>
 ### get_campaigns_paged
 
 ```rust
-pub fn get_campaigns_paged(env: Env, offset: u64, mut limit: u32) -> Vec<Campaign>
+pub fn get_campaigns_paged(env: Env, offset: u64, limit: u32) -> Vec<Campaign>
 ```
 
 - Arguments: `offset` is the number of campaign IDs to skip, and `limit` is the requested page size.
@@ -737,7 +739,7 @@ pub fn add_to_whitelist(env: Env, id: u64, addresses: Vec<Address>) -> Result<()
 
 - Arguments: `id`, the campaign ID; `addresses`, the addresses to allow.
 - Returns: `Ok(())` after writing whitelist entries.
-- Limit: no fixed batch-size limit is implemented.
+- Limit: at most 50 addresses per call.
 - Errors: `ContractPaused` while paused; `LimitExceeded` if more than 50
   addresses are supplied; `CampaignNotFound` if the campaign does not exist.
 
@@ -831,6 +833,8 @@ This read-time value is not always written back to persistent storage. Stored `s
 | `MIN_TARGET` | `10_000_000` | Minimum target, in stroops |
 | `MAX_DURATION` | `31_536_000` | Maximum campaign duration, in seconds |
 | `MAX_CAMPAIGNS_PER_CREATOR` | `10` | Maximum campaigns owned by one creator |
+| `MAX_BENEFICIARIES` | `10` | Maximum beneficiaries per campaign |
+| `MAX_WHITELIST_BATCH_SIZE` | `50` | Maximum addresses added to a whitelist per call |
 | `MAX_TITLE_LEN` | `50` | Maximum title length |
 | `MAX_DESCRIPTION_LENGTH` | `500` | Maximum description length |
 | `MAX_METADATA_URI_LEN` | `256` | Maximum metadata URI length |
@@ -923,3 +927,6 @@ The table contains all 37 `ContractError` variants. Numeric codes are the contra
 - `twitter` - optional Twitter URL
 - `is_private` - whether the campaign requires whitelist membership
 - `was_extended` - whether the campaign deadline was extended
+
+`website`, `twitter`, `is_private`, and `was_extended` are not set by any
+current entry point; they retain their initialized values.
