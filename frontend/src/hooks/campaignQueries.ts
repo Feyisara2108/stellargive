@@ -6,7 +6,6 @@ import {
   getPlatformConfig,
   getRecentCampaigns,
   getTotalCampaigns,
-  SorobanEvent,
 } from "@/lib/soroban";
 
 export interface SorobanQueryOptions<TData, TQueryData> {

@@ -7,7 +7,6 @@ import {
   submitTransaction,
   estimateFee,
   getPlatformConfig,
-  Campaign,
   SorobanEvent,
   SubmitTransactionResult,
 } from "@/lib/soroban";
