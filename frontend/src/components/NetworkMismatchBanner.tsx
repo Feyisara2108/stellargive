@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { useWallet } from "@/lib/WalletProvider";
 import { NETWORK_PASSPHRASE } from "@/lib/network";
 import { Button } from "@/components/ui/button";
@@ -12,25 +12,26 @@ export const FREIGHTER_NETWORK_GUIDE_URL =
 /** Dismissal is remembered per wallet network, so landing on a different wrong network re-shows the banner. */
 export const dismissKey = (network: string) => `network-banner-dismissed:${network}`;
 
+function readDismissed(network: string | null): boolean {
+  if (network === null) return false;
+  try {
+    return sessionStorage.getItem(dismissKey(network)) === "true";
+  } catch {
+    return false;
+  }
+}
+
 export function NetworkMismatchBanner() {
   const { isWrongNetwork, walletNetwork, switchNetwork } = useWallet();
   const [showManualSteps, setShowManualSteps] = useState(false);
   const [isSwitching, setIsSwitching] = useState(false);
-  const [checked, setChecked] = useState<{ network: string | null; dismissed: boolean } | null>(
-    null,
+  const [dismissedNow, setDismissedNow] = useState<string | null>(null);
+  const storedDismissed = useSyncExternalStore(
+    () => () => {},
+    () => readDismissed(walletNetwork),
+    () => true,
   );
-
-  useEffect(() => {
-    let dismissed = false;
-    if (walletNetwork !== null) {
-      try {
-        dismissed = sessionStorage.getItem(dismissKey(walletNetwork)) === "true";
-      } catch {
-        dismissed = false;
-      }
-    }
-    setChecked({ network: walletNetwork, dismissed });
-  }, [walletNetwork]);
+  const dismissed = storedDismissed || (walletNetwork !== null && dismissedNow === walletNetwork);
 
   const handleDismiss = () => {
     if (walletNetwork === null) return;
@@ -39,7 +40,7 @@ export function NetworkMismatchBanner() {
     } catch {
       // sessionStorage may be unavailable (e.g. private browsing quota exceeded).
     }
-    setChecked({ network: walletNetwork, dismissed: true });
+    setDismissedNow(walletNetwork);
   };
 
   const openManualGuide = () => {
@@ -66,12 +67,7 @@ export function NetworkMismatchBanner() {
     }
   };
 
-  if (
-    !isWrongNetwork ||
-    checked === null ||
-    checked.network !== walletNetwork ||
-    checked.dismissed
-  ) {
+  if (!isWrongNetwork || dismissed) {
     return null;
   }
 

@@ -63,24 +63,22 @@ function installFreighterMocks(address: string, signedTxXdr: string) {
 }
 
 export function MockWalletProvider({ children }: { children: React.ReactNode }) {
-  const [address, setAddress] = useState<string | null>(DEFAULT_MOCK_ADDRESS);
-  const [isConnected, setIsConnected] = useState(true); // auto-connect for E2E
+  const [address, setAddress] = useState<string | null>(() => {
+    const w = typeof window === "undefined" ? undefined : (window as unknown as MockWalletWindow);
+    if (w?.__mockWalletDisconnected) return null;
+    return typeof w?.__mockWalletAddress === "string" ? w.__mockWalletAddress : DEFAULT_MOCK_ADDRESS;
+  });
+  const [isConnected, setIsConnected] = useState(() => {
+    const w = typeof window === "undefined" ? undefined : (window as unknown as MockWalletWindow);
+    return !w?.__mockWalletDisconnected; // auto-connect for E2E
+  });
   const [mockBalance, setMockBalance] = useState("1000.0000000");
   const [mockSignedTxXdr, setMockSignedTxXdr] = useState(DEFAULT_MOCK_SIGNED_TX_XDR);
 
-  // E2E overrides, applied after mount so SSR and hydration still agree.
+  // E2E overrides are read in the state initialisers above (guarded for SSR).
   // A Playwright spec can `page.addInitScript` either of:
   //   window.__mockWalletAddress      — pin the connected account
   //   window.__mockWalletDisconnected — start signed out
-  React.useEffect(() => {
-    const w = window as unknown as MockWalletWindow;
-    if (w.__mockWalletDisconnected) {
-      setAddress(null);
-      setIsConnected(false);
-    } else if (typeof w.__mockWalletAddress === "string") {
-      setAddress(w.__mockWalletAddress);
-    }
-  }, []);
 
   // Install global mocks on mount
   React.useEffect(() => {
