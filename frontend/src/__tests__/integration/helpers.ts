@@ -151,6 +151,18 @@ export async function cancelCampaign(creator: Keypair, campaignId: bigint): Prom
   ]);
 }
 
+/** Posts a campaign update signed by the campaign creator. */
+export async function addUpdate(
+  creator: Keypair,
+  campaignId: bigint,
+  content: string,
+): Promise<void> {
+  await submitTransactionWithKeypair(creator, "add_update", [
+    nativeToScVal(campaignId, { type: "u64" }),
+    nativeToScVal(content, { type: "string" }),
+  ]);
+}
+
 export async function claimRefund(donor: Keypair, campaignId: bigint): Promise<bigint> {
   const result = await submitTransactionWithKeypair(donor, "claim_refund", [
     new Address(donor.publicKey()).toScVal(),
