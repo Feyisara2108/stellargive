@@ -65,7 +65,9 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   const [address, setAddress] = useState<string | null>(null);
   const [walletNetwork, setWalletNetwork] = useState<string | null>(null);
   const walletNetworkRef = useRef(walletNetwork);
-  walletNetworkRef.current = walletNetwork;
+  useEffect(() => {
+    walletNetworkRef.current = walletNetwork;
+  }, [walletNetwork]);
 
   const isWrongNetwork = walletNetwork !== null && walletNetwork !== NETWORK_PASSPHRASE;
 
