@@ -14,8 +14,6 @@ interface TabsContextValue {
   baseId: string;
   /** Callback fired when the user selects a tab. */
   onSelect: (value: string) => void;
-  /** Ordered list of tab values, kept in sync by TabsTrigger registration. */
-  valuesRef: React.MutableRefObject<string[]>;
 }
 
 const TabsContext = React.createContext<TabsContextValue | null>(null);
@@ -55,9 +53,6 @@ const Tabs = React.forwardRef<HTMLDivElement, TabsProps>(
     // for attribute strings, never rendered as visible text.
     const baseId = React.useId();
 
-    // Ordered registry of tab values, populated by TabsTrigger on mount.
-    const valuesRef = React.useRef<string[]>([]);
-
     const onSelect = React.useCallback(
       (value: string) => {
         if (!isControlled) setUncontrolled(value);
@@ -67,7 +62,7 @@ const Tabs = React.forwardRef<HTMLDivElement, TabsProps>(
     );
 
     return (
-      <TabsContext.Provider value={{ selected, baseId, onSelect, valuesRef }}>
+      <TabsContext.Provider value={{ selected, baseId, onSelect }}>
         <div ref={ref} className={cn("w-full", className)} {...props}>
           {children}
         </div>
@@ -94,12 +89,6 @@ export interface TabsListProps extends React.HTMLAttributes<HTMLDivElement> {
  */
 const TabsList = React.forwardRef<HTMLDivElement, TabsListProps>(
   ({ className, children, ...props }, ref) => {
-    const { valuesRef } = useTabsContext("TabsList");
-
-    // Reset the registry on each render pass so stale entries from unmounted
-    // triggers are cleared before children re-register themselves.
-    valuesRef.current = [];
-
     return (
       <div
         ref={ref}
@@ -129,16 +118,9 @@ export interface TabsTriggerProps extends React.ButtonHTMLAttributes<HTMLButtonE
  */
 const TabsTrigger = React.forwardRef<HTMLButtonElement, TabsTriggerProps>(
   ({ value, className, children, onClick, onKeyDown, ...props }, ref) => {
-    const { selected, baseId, onSelect, valuesRef } = useTabsContext("TabsTrigger");
+    const { selected, baseId, onSelect } = useTabsContext("TabsTrigger");
 
     const isSelected = selected === value;
-
-    // Register this value into the ordered list on every render pass.
-    // TabsList clears the array before each render, so the order naturally
-    // mirrors DOM order.
-    if (!valuesRef.current.includes(value)) {
-      valuesRef.current.push(value);
-    }
 
     // Resolve the DOM node for a given tab value so we can move focus.
     const getButtonForValue = (v: string): HTMLButtonElement | null => {
@@ -147,7 +129,12 @@ const TabsTrigger = React.forwardRef<HTMLButtonElement, TabsTriggerProps>(
     };
 
     const handleKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>) => {
-      const all = valuesRef.current;
+      // Ordered tab values are read from the DOM when a key is pressed, so
+      // conditionally added or removed tabs are always reflected.
+      const prefix = `${baseId}-tab-`;
+      const all = Array.from(
+        e.currentTarget.closest('[role="tablist"]')?.querySelectorAll<HTMLElement>('[role="tab"]') ?? [],
+      ).map((el) => el.id.slice(prefix.length));
       const currentIndex = all.indexOf(value);
       let nextValue: string | undefined;
 
