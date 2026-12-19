@@ -235,9 +235,9 @@ function LeaderboardContent() {
         </div>
 
         {/* Time Range Filter */}
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <span className="text-sm text-muted-foreground">Time range:</span>
-          <div className="flex gap-1">
+          <div className="flex gap-1" role="group" aria-label="Time range">
             {(
               [
                 { value: "all", label: "All Time" },
@@ -258,7 +258,7 @@ function LeaderboardContent() {
           </div>
           {tokenIds.length > 1 && (
             <>
-              <span className="ml-2 text-sm text-muted-foreground">Token:</span>
+              <span className="text-sm text-muted-foreground">Token:</span>
               <div className="flex gap-1" role="group" aria-label="Rank by token">
                 {tokenIds.map((token) => (
                   <Button
