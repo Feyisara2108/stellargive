@@ -59,11 +59,11 @@ export function OfflineBanner() {
       role="status"
       aria-live="polite"
       data-testid="offline-banner"
-      className="fixed top-0 left-0 right-0 z-50 bg-amber-600 dark:bg-amber-700 text-white px-4 py-2.5 shadow-md transition-all animate-in fade-in slide-in-from-top-4 duration-300"
+      className="relative z-50 w-full bg-amber-600 dark:bg-amber-700 text-white px-4 py-2.5 shadow-md transition-all animate-in fade-in slide-in-from-top-4 duration-300"
     >
       <div className="max-w-7xl mx-auto flex items-center justify-between gap-4">
         <div className="flex items-center gap-2 text-sm font-medium">
-          <WifiOff className="w-4 h-4 shrink-0" />
+          <WifiOff className="w-4 h-4 shrink-0" aria-hidden="true" />
           <span>You are currently offline. Background refetches are paused.</span>
         </div>
         <Button
@@ -73,7 +73,10 @@ export function OfflineBanner() {
           disabled={isRetrying}
           className="h-8 text-xs font-semibold bg-white text-amber-900 hover:bg-amber-50 shrink-0 flex items-center gap-1.5"
         >
-          <RefreshCw className={`w-3.5 h-3.5 ${isRetrying ? "animate-spin" : ""}`} />
+          <RefreshCw
+            className={`w-3.5 h-3.5 ${isRetrying ? "animate-spin" : ""}`}
+            aria-hidden="true"
+          />
           Retry
         </Button>
       </div>

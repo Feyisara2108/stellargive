@@ -45,6 +45,23 @@ describe("OfflineBanner", () => {
     expect(screen.getByText(/You are currently offline/i)).toBeInTheDocument();
   });
 
+  it("renders in normal flow so it cannot cover the navbar, with decorative icons hidden", () => {
+    const { Wrapper } = createWrapper();
+    render(<OfflineBanner />, { wrapper: Wrapper });
+
+    act(() => {
+      vi.stubGlobal("navigator", { onLine: false });
+      window.dispatchEvent(new Event("offline"));
+    });
+
+    const banner = screen.getByTestId("offline-banner");
+    expect(banner).not.toHaveClass("fixed");
+    expect(banner).toHaveClass("relative");
+    banner.querySelectorAll("svg").forEach((icon) => {
+      expect(icon).toHaveAttribute("aria-hidden", "true");
+    });
+  });
+
   it("hides banner when online event triggers after offline", () => {
     const { Wrapper } = createWrapper();
     render(<OfflineBanner />, { wrapper: Wrapper });
