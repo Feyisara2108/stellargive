@@ -46,8 +46,12 @@ function makeUpdate(content: string, secondsAgo: number) {
   };
 }
 
-function mockUpdates(data: ReturnType<typeof makeUpdate>[] | undefined, isLoading = false) {
-  vi.mocked(useGetUpdates).mockReturnValue({ data, isLoading } as any);
+function mockUpdates(
+  data: ReturnType<typeof makeUpdate>[] | undefined,
+  isLoading = false,
+  extra: { isError?: boolean; refetch?: () => unknown } = {},
+) {
+  vi.mocked(useGetUpdates).mockReturnValue({ data, isLoading, ...extra } as any);
 }
 
 beforeEach(() => {
@@ -70,16 +74,29 @@ afterEach(() => {
 });
 
 describe("ProjectUpdates — loading state", () => {
-  it("shows a loading message while updates are loading", () => {
+  it("shows a busy skeleton with an accessible label while updates are loading", () => {
     mockUpdates(undefined, true);
     render(<ProjectUpdates campaignId={CAMPAIGN_ID} />);
-    expect(screen.getByText(/Loading updates/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Loading updates/i)).toHaveAttribute("aria-busy", "true");
   });
 
   it("does not show the empty-state message while loading", () => {
     mockUpdates(undefined, true);
     render(<ProjectUpdates campaignId={CAMPAIGN_ID} />);
     expect(screen.queryByText(/No updates yet/i)).not.toBeInTheDocument();
+  });
+});
+
+describe("ProjectUpdates — error state", () => {
+  it("shows an error with a Retry button instead of the empty state", () => {
+    const refetch = vi.fn();
+    mockUpdates(undefined, false, { isError: true, refetch });
+    render(<ProjectUpdates campaignId={CAMPAIGN_ID} />);
+
+    expect(screen.queryByText(/No updates yet/i)).not.toBeInTheDocument();
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Retry/i }));
+    expect(refetch).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -109,6 +126,8 @@ describe("ProjectUpdates — populated state", () => {
     render(<ProjectUpdates campaignId={CAMPAIGN_ID} />);
     expect(screen.getByText("We hit our first milestone!")).toBeInTheDocument();
     expect(screen.getByText(/2 hours ago/i)).toBeInTheDocument();
+    expect(screen.getByText(/2 hours ago/i).tagName).toBe("TIME");
+    expect(screen.getByText(/2 hours ago/i)).toHaveAttribute("datetime");
   });
 
   it("renders a timestamp for an update several days old", () => {

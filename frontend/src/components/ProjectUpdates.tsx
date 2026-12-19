@@ -5,6 +5,7 @@ import { useGetUpdates, useAddUpdate, useCampaign } from "@/hooks/useSoroban";
 import { useWallet } from "@/lib/WalletProvider";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { ScrollText, Plus } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { useQueryClient } from "@tanstack/react-query";
@@ -19,7 +20,7 @@ type OptimisticUpdate = {
 };
 
 export function ProjectUpdates({ campaignId }: { campaignId: bigint }) {
-  const { data: updates, isLoading } = useGetUpdates(campaignId);
+  const { data: updates, isLoading, isError, refetch } = useGetUpdates(campaignId);
   const { data: campaign } = useCampaign(campaignId);
   const { address } = useWallet();
   const addUpdate = useAddUpdate();
@@ -97,9 +98,24 @@ export function ProjectUpdates({ campaignId }: { campaignId: bigint }) {
           />
         )}
 
-        {isLoading && <p className="text-sm text-muted-foreground">Loading updates…</p>}
+        {isLoading && (
+          <div className="space-y-3" aria-busy="true" aria-label="Loading updates">
+            {Array.from({ length: 3 }).map((_, i) => (
+              <Skeleton key={i} className="h-12 w-full" />
+            ))}
+          </div>
+        )}
 
-        {!isLoading && sorted.length === 0 && (
+        {!isLoading && isError && (
+          <div role="alert" className="flex flex-col items-center gap-2 py-4 text-center">
+            <p className="text-sm text-muted-foreground">Couldn&apos;t load project updates.</p>
+            <Button size="sm" variant="outline" onClick={() => void refetch()}>
+              Retry
+            </Button>
+          </div>
+        )}
+
+        {!isLoading && !isError && sorted.length === 0 && (
           <p className="text-sm text-muted-foreground text-center py-4">No updates yet.</p>
         )}
 
@@ -113,7 +129,11 @@ export function ProjectUpdates({ campaignId }: { campaignId: bigint }) {
               dangerouslySetInnerHTML={{ __html: renderMarkdown(update.content) }}
             />
             <p className="text-xs text-muted-foreground">
-              {formatDistanceToNow(new Date(Number(update.timestamp) * 1000), { addSuffix: true })}
+              <time dateTime={new Date(Number(update.timestamp) * 1000).toISOString()}>
+                {formatDistanceToNow(new Date(Number(update.timestamp) * 1000), {
+                  addSuffix: true,
+                })}
+              </time>
             </p>
           </div>
         ))}
