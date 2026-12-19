@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useSyncExternalStore } from "react";
 import { formatDistanceToNow } from "date-fns";
 
 export interface RelativeTimeProps {
@@ -9,36 +9,51 @@ export interface RelativeTimeProps {
   intervalMs?: number;
 }
 
-// Uses date-fns so both past ("3 days ago") and future ("in 14 days")
-// timestamps are formatted with a suffix. A prior hand-rolled version only
-// handled past dates and rendered future deadlines as "just now".
-function getRelativeTimeString(date: Date): string {
-  return formatDistanceToNow(date, { addSuffix: true });
+// Server output and the first client render must match, so before the client
+// takes over the absolute date is shown in a fixed locale and time zone.
+const utcFormatter = new Intl.DateTimeFormat("en-US", {
+  dateStyle: "medium",
+  timeStyle: "short",
+  timeZone: "UTC",
+});
+
+function absoluteUtc(time: number): string {
+  return `${utcFormatter.format(time)} UTC`;
 }
 
+const subscribeNever = () => () => {};
+
+/**
+ * Renders "3 days ago" / "in 14 days" as a `<time>` element, with the absolute
+ * date in `title`. The clock is read through an external store, so re-rendering
+ * with a new `Date` for the same instant keeps the same interval.
+ */
 export function RelativeTime({ date, fallback, intervalMs = 60000 }: RelativeTimeProps) {
-  const [formatted, setFormatted] = useState<string | null>(null);
-  const [fullDate, setFullDate] = useState<string>("");
+  const time = date.getTime();
 
-  useEffect(() => {
-    // Only set fullDate on client to avoid hydration mismatch if locales differ slightly
-    setFullDate(date.toLocaleString());
+  const subscribe = useCallback(
+    (onTick: () => void) => {
+      const timer = setInterval(onTick, intervalMs);
+      return () => clearInterval(timer);
+    },
+    [intervalMs],
+  );
 
-    const update = () => {
-      setFormatted(getRelativeTimeString(date));
-    };
+  // date-fns formats both past ("3 days ago") and future ("in 14 days") times.
+  const relative = useSyncExternalStore(
+    subscribe,
+    () => formatDistanceToNow(new Date(time), { addSuffix: true }),
+    () => null,
+  );
+  const fullDate = useSyncExternalStore(
+    subscribeNever,
+    () => new Date(time).toLocaleString(),
+    () => absoluteUtc(time),
+  );
 
-    update();
-    const timer = setInterval(update, intervalMs);
-
-    return () => {
-      clearInterval(timer);
-    };
-  }, [date, intervalMs]);
-
-  if (!formatted) {
-    return <span title={fullDate}>{fallback ?? "..."}</span>;
-  }
-
-  return <span title={fullDate}>{formatted}</span>;
+  return (
+    <time dateTime={new Date(time).toISOString()} title={fullDate}>
+      {relative ?? fallback ?? fullDate}
+    </time>
+  );
 }

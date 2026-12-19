@@ -1,6 +1,8 @@
 import React, { ReactNode } from "react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor } from "@/test/render";
+import { act, render as rtlRender } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { WalletConnect } from "./WalletConnect";
 import { MockWalletProvider, useMockWallet } from "./MockWalletProvider";
@@ -977,5 +979,67 @@ describe("WalletConnect Component", () => {
       expect(toast.success).not.toHaveBeenCalled();
       expect(screen.getByRole("button", { name: /connect wallet/i })).toBeEnabled();
     });
+  });
+});
+
+describe("WalletConnect balance (shared balance query)", () => {
+  function renderWithClient(client: QueryClient) {
+    return rtlRender(
+      <QueryClientProvider client={client}>
+        <MockWalletProvider>
+          <WalletConnect />
+        </MockWalletProvider>
+      </QueryClientProvider>,
+    );
+  }
+
+  function newClient() {
+    return new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  }
+
+  async function openDropdown() {
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: /GTES/i }));
+    return user;
+  }
+
+  it("formats the balance with the token's 7 decimals", async () => {
+    vi.mocked(getSACBalance).mockResolvedValue(12_345_678_901n);
+    renderWithClient(newClient());
+    await openDropdown();
+
+    expect(await screen.findByText("1234.5678901 XLM")).toBeInTheDocument();
+  });
+
+  it("shows the new balance after a donation invalidates the wallet-balance query", async () => {
+    vi.mocked(getSACBalance).mockResolvedValue(1_000_000_000n);
+    const client = newClient();
+    renderWithClient(client);
+    await openDropdown();
+    expect(await screen.findByText("100 XLM")).toBeInTheDocument();
+
+    // What a donation does on success: the balance changes on chain and the
+    // shared ["wallet-balance", ...] queries are invalidated.
+    vi.mocked(getSACBalance).mockResolvedValue(750_000_000n);
+    await act(() => client.invalidateQueries({ queryKey: ["wallet-balance"] }));
+
+    expect(await screen.findByText("75 XLM")).toBeInTheDocument();
+    expect(screen.queryByText("100 XLM")).not.toBeInTheDocument();
+  });
+
+  it("shows an error with a retry that refetches the balance", async () => {
+    vi.mocked(getSACBalance).mockRejectedValueOnce(new Error("RPC unavailable"));
+    renderWithClient(newClient());
+    const user = await openDropdown();
+
+    expect(await screen.findByText("Could not load your XLM balance.")).toBeInTheDocument();
+
+    vi.mocked(getSACBalance).mockResolvedValue(1_000_000_000n);
+    await user.click(screen.getByRole("button", { name: "Retry fetching balance" }));
+
+    expect(await screen.findByText("100 XLM")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Retry fetching balance" }),
+    ).not.toBeInTheDocument();
   });
 });

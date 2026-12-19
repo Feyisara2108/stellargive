@@ -678,3 +678,120 @@ describe("CreateCampaignForm — live preview accessibility", () => {
     expect(hiddenPreview?.querySelector('[role="progressbar"]')).not.toBeNull();
   });
 });
+
+describe("CreateCampaignForm — focus follows the wizard", () => {
+  beforeEach(() => {
+    sessionStorage.clear();
+    resolvedNameState.data = null;
+    resolvedNameState.isFetching = false;
+  });
+
+  it("gives each step a focusable heading", async () => {
+    renderForm();
+    await openForm();
+
+    const heading = screen.getByRole("heading", { name: "Step 1 of 3: Details" });
+    expect(heading).toHaveAttribute("tabindex", "-1");
+  });
+
+  it("moves focus to the new step's heading after Continue and Back", async () => {
+    renderForm();
+    await openForm();
+    fillValidForm();
+
+    fireEvent.click(screen.getByRole("button", { name: /Continue/i }));
+    const funding = await screen.findByRole("heading", { name: "Step 2 of 3: Funding" });
+    await waitFor(() => expect(document.activeElement).toBe(funding));
+
+    fireEvent.click(screen.getByRole("button", { name: /Continue/i }));
+    const review = await screen.findByRole("heading", { name: "Step 3 of 3: Review" });
+    // The Continue button is replaced by Launch Campaign here; focus must not fall to the body.
+    await waitFor(() => expect(document.activeElement).toBe(review));
+    expect(document.activeElement).not.toBe(document.body);
+
+    fireEvent.click(screen.getByRole("button", { name: /Back/i }));
+    const fundingAgain = await screen.findByRole("heading", { name: "Step 2 of 3: Funding" });
+    await waitFor(() => expect(document.activeElement).toBe(fundingAgain));
+  });
+
+  it("does not move focus when the form first opens", async () => {
+    renderForm();
+    await openForm();
+
+    expect(document.activeElement).not.toBe(
+      screen.getByRole("heading", { name: "Step 1 of 3: Details" }),
+    );
+  });
+
+  it("focuses the first invalid field when Continue is blocked", async () => {
+    renderForm();
+    await openForm();
+
+    fireEvent.click(screen.getByRole("button", { name: /Continue/i }));
+
+    const title = screen.getByPlaceholderText(/Flood Relief 2024/i);
+    await waitFor(() => expect(document.activeElement).toBe(title));
+    expect(screen.getByRole("heading", { name: "Step 1 of 3: Details" })).toBeInTheDocument();
+  });
+
+  it("focuses the first invalid funding field when Continue is blocked on step 2", async () => {
+    renderForm();
+    await openForm();
+    fireEvent.change(screen.getByPlaceholderText(/Flood Relief 2024/i), {
+      target: { value: "Flood Relief 2024" },
+    });
+    fireEvent.change(screen.getByPlaceholderText(/Provide a detailed description/i), {
+      target: { value: "A description that is long enough." },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Continue/i }));
+    await screen.findByRole("heading", { name: "Step 2 of 3: Funding" });
+
+    fireEvent.click(screen.getByRole("button", { name: /Continue/i }));
+
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByPlaceholderText("G...")));
+  });
+
+  it("focuses the first beneficiary share when the split does not total 100%", async () => {
+    renderForm();
+    await openForm();
+    fillValidForm();
+    fireEvent.click(screen.getByRole("button", { name: /Continue/i }));
+    await screen.findByRole("heading", { name: "Step 2 of 3: Funding" });
+
+    fireEvent.click(screen.getByRole("button", { name: /Add beneficiary/i }));
+    const primaryShare = await screen.findByLabelText(/Beneficiary 1 Share/i);
+    fireEvent.change(primaryShare, { target: { value: "60" } });
+    fireEvent.change(screen.getByPlaceholderText("G... (beneficiary 2)"), {
+      target: { value: "GA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVSGZ" },
+    });
+    fireEvent.change(screen.getByLabelText(/^Share \(%\)$/i), { target: { value: "30" } });
+
+    fireEvent.click(screen.getByRole("button", { name: /Continue/i }));
+
+    await waitFor(() => expect(document.activeElement).toBe(primaryShare));
+    expect(screen.getByRole("heading", { name: "Step 2 of 3: Funding" })).toBeInTheDocument();
+  });
+});
+
+describe("CreateCampaignForm — character counters", () => {
+  beforeEach(() => sessionStorage.clear());
+
+  it("describes the title and description inputs with their counters, without live regions", async () => {
+    renderForm();
+    await openForm();
+
+    const title = screen.getByPlaceholderText(/Flood Relief 2024/i);
+    fireEvent.change(title, { target: { value: "Flood" } });
+    const titleCounter = screen.getByText(/^5\/\d+$/);
+    expect(titleCounter).not.toHaveAttribute("aria-live");
+    expect(title.getAttribute("aria-describedby")?.split(" ")).toContain(titleCounter.id);
+
+    const description = screen.getByPlaceholderText(/Provide a detailed description/i);
+    fireEvent.change(description, { target: { value: "Hello" } });
+    const descriptionCounter = screen.getByText(/^5 \/ \d+ characters$/);
+    expect(descriptionCounter).not.toHaveAttribute("aria-live");
+    expect(description.getAttribute("aria-describedby")?.split(" ")).toContain(
+      descriptionCounter.id,
+    );
+  });
+});

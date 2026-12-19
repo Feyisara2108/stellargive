@@ -1,29 +1,65 @@
 "use client";
 
 import { useFormContext } from "react-hook-form";
-import { FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
+import {
+  FormControl,
+  FormDescription,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
+} from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { ImageUploadField } from "./ImageUploadField";
 import { TagsInput } from "./TagsInput";
-import { MAX_DESCRIPTION_LEN, MAX_TITLE_LEN, type FormValues } from "./schema";
+import {
+  MAX_DESCRIPTION_LEN,
+  MAX_TITLE_LEN,
+  STEP_LABELS,
+  TOTAL_STEPS,
+  type FormValues,
+} from "./schema";
 import type { CampaignTagsState } from "./useCampaignTags";
 import type { ImageUploadState } from "./useImageUpload";
+
+/**
+ * Text for a field's polite live region. It changes only when the length
+ * crosses 90% of the limit, reaches it or goes over, so screen readers hear
+ * it once per threshold instead of on every keystroke.
+ */
+function limitAnnouncement(length: number, max: number): string {
+  if (length > max) return `Over the ${max} character limit.`;
+  if (length === max) return `Character limit of ${max} reached.`;
+  if (length >= max * 0.9) return `Approaching the ${max} character limit.`;
+  return "";
+}
 
 interface DetailsStepProps {
   active: boolean;
   disabled?: boolean;
+  /** Receives the step heading, which the wizard focuses when this step opens. */
+  headingRef?: React.Ref<HTMLHeadingElement>;
   tags: CampaignTagsState;
   upload: ImageUploadState;
 }
 
 /** Step 1: title, description, category, tags, cover image and social links. */
-export function DetailsStep({ active, disabled, tags, upload }: DetailsStepProps) {
+export function DetailsStep({ active, disabled, headingRef, tags, upload }: DetailsStepProps) {
   const form = useFormContext<FormValues>();
   const titleLen = (form.watch("title") ?? "").length;
 
   return (
     <div className={cn("space-y-4", !active && "hidden")}>
+      {active && (
+        <h3
+          ref={headingRef}
+          tabIndex={-1}
+          className="text-sm font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
+        >
+          Step 1 of {TOTAL_STEPS}: {STEP_LABELS[1]}
+        </h3>
+      )}
       <FormField
         control={form.control}
         name="title"
@@ -31,15 +67,15 @@ export function DetailsStep({ active, disabled, tags, upload }: DetailsStepProps
           <FormItem>
             <div className="flex items-center justify-between">
               <FormLabel>Campaign Title</FormLabel>
-              <span
-                aria-live="polite"
+              {/* FormDescription puts the counter in the input's aria-describedby. */}
+              <FormDescription
                 className={cn(
                   "text-xs tabular-nums",
                   titleLen > MAX_TITLE_LEN ? "text-destructive" : "text-muted-foreground",
                 )}
               >
                 {titleLen}/{MAX_TITLE_LEN}
-              </span>
+              </FormDescription>
             </div>
             <FormControl>
               <Input
@@ -50,6 +86,9 @@ export function DetailsStep({ active, disabled, tags, upload }: DetailsStepProps
               />
             </FormControl>
             <FormMessage />
+            <span className="sr-only" aria-live="polite">
+              {limitAnnouncement(titleLen, MAX_TITLE_LEN)}
+            </span>
           </FormItem>
         )}
       />
@@ -77,10 +116,9 @@ export function DetailsStep({ active, disabled, tags, upload }: DetailsStepProps
               </FormControl>
               <div className="flex items-center justify-between text-xs">
                 <FormMessage />
-                <span
-                  aria-live="polite"
+                <FormDescription
                   className={cn(
-                    "tabular-nums transition-colors ml-auto",
+                    "text-xs tabular-nums transition-colors ml-auto",
                     isOverLimit
                       ? "text-destructive font-semibold"
                       : isWarning
@@ -89,8 +127,11 @@ export function DetailsStep({ active, disabled, tags, upload }: DetailsStepProps
                   )}
                 >
                   {descLength} / {MAX_DESCRIPTION_LEN} characters
-                </span>
+                </FormDescription>
               </div>
+              <span className="sr-only" aria-live="polite">
+                {limitAnnouncement(descLength, MAX_DESCRIPTION_LEN)}
+              </span>
             </FormItem>
           );
         }}

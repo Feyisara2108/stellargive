@@ -7,46 +7,65 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { Loader2, Wallet, LogOut, RefreshCw, ChevronDown } from "lucide-react";
 import { useState, useEffect, useRef, useId, type FocusEvent } from "react";
 import { toast } from "sonner";
-import { formatAddress } from "@/utils/format";
-import { fromStroops } from "@/lib/amounts";
+import { useWalletBalance } from "@/hooks/useSoroban";
+import { formatAddress, formatTokenAmount } from "@/utils/format";
+
+/**
+ * The connected wallet's XLM balance, read through the shared balance query so
+ * it refreshes whenever a donation invalidates ["wallet-balance", ...]. Mounted
+ * with the dropdown, so the navbar only reads it when the panel is open.
+ */
+function WalletBalance({ address }: { address: string }) {
+  const {
+    data: balance,
+    isLoading,
+    isError,
+    refetch,
+  } = useWalletBalance(NATIVE_XLM_CONTRACT_ID, address);
+
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex items-center justify-between">
+        <span className="text-xs text-muted-foreground font-semibold">Balance (XLM)</span>
+        {isError && (
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-6 w-6 text-destructive hover:text-destructive/80"
+            onClick={() => void refetch()}
+            title="Retry fetching balance"
+            aria-label="Retry fetching balance"
+          >
+            <RefreshCw className="h-3 w-3" />
+          </Button>
+        )}
+      </div>
+
+      {isLoading ? (
+        <div className="flex items-center gap-2 py-1">
+          <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
+          <span className="text-sm text-muted-foreground">Loading balance...</span>
+        </div>
+      ) : isError ? (
+        <div className="text-xs text-destructive bg-destructive/10 p-2 rounded">
+          Could not load your XLM balance.
+        </div>
+      ) : (
+        <span className="text-lg font-bold text-foreground">
+          {formatTokenAmount(balance ?? 0n, 7)} XLM
+        </span>
+      )}
+    </div>
+  );
+}
 
 export function WalletConnect() {
   const { address, isConnected, connect, disconnect, walletNetwork, isWrongNetwork } = useWallet();
   const [isConnecting, setIsConnecting] = useState(false);
-  const [balance, setBalance] = useState<string | null>(null);
-  const [isLoadingBalance, setIsLoadingBalance] = useState(false);
-  const [balanceError, setBalanceError] = useState<string | null>(null);
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const toggleRef = useRef<HTMLButtonElement>(null);
   const panelId = useId();
-
-  const fetchBalance = async () => {
-    if (!address) return;
-    setIsLoadingBalance(true);
-    setBalanceError(null);
-    try {
-      // Loaded on demand: the navbar renders on every route, and the SDK behind
-      // this is only needed once a wallet is connected.
-      const { getSACBalance } = await import("@/lib/soroban");
-      const balBigInt = await getSACBalance(NATIVE_XLM_CONTRACT_ID, address);
-      setBalance(fromStroops(balBigInt));
-    } catch (e: unknown) {
-      setBalanceError(e instanceof Error ? e.message : "Failed to fetch XLM balance");
-    } finally {
-      setIsLoadingBalance(false);
-    }
-  };
-
-  useEffect(() => {
-    if (isConnected && address) {
-      fetchBalance();
-    } else {
-      setBalance(null);
-      setBalanceError(null);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isConnected, address]);
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
@@ -151,40 +170,7 @@ export function WalletConnect() {
                 </span>
               </div>
 
-              <div className="flex flex-col gap-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs text-muted-foreground font-semibold">Balance (XLM)</span>
-                  {balanceError && (
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-6 w-6 text-destructive hover:text-destructive/80"
-                      onClick={fetchBalance}
-                      title="Retry fetching balance"
-                      aria-label="Retry fetching balance"
-                    >
-                      <RefreshCw className="h-3 w-3" />
-                    </Button>
-                  )}
-                </div>
-
-                {isLoadingBalance ? (
-                  <div className="flex items-center gap-2 py-1">
-                    <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
-                    <span className="text-sm text-muted-foreground">Loading balance...</span>
-                  </div>
-                ) : balanceError ? (
-                  <div className="text-xs text-destructive bg-destructive/10 p-2 rounded">
-                    {balanceError}
-                  </div>
-                ) : (
-                  <span className="text-lg font-bold text-foreground">
-                    {balance
-                      ? `${Number(balance).toLocaleString(undefined, { maximumFractionDigits: 4 })} XLM`
-                      : "0 XLM"}
-                  </span>
-                )}
-              </div>
+              <WalletBalance address={address} />
 
               <Button
                 type="button"

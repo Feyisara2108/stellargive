@@ -1,5 +1,6 @@
 import React from "react";
 import { render, screen, act } from "@testing-library/react";
+import { renderToString } from "react-dom/server";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { RelativeTime } from "./RelativeTime";
 import "@testing-library/jest-dom";
@@ -122,6 +123,63 @@ describe("RelativeTime", () => {
 
       expect(clearIntervalSpy).toHaveBeenCalled();
       clearIntervalSpy.mockRestore();
+    });
+  });
+
+  describe("Markup", () => {
+    it("renders a time element with a machine-readable dateTime", () => {
+      const date = new Date(SYSTEM_TIME.getTime() - 3 * 24 * 60 * 60 * 1000);
+      render(<RelativeTime date={date} />);
+
+      const time = screen.getByText(/3 days ago/i);
+      expect(time.tagName).toBe("TIME");
+      expect(time).toHaveAttribute("dateTime", date.toISOString());
+      expect(time).toHaveAttribute("title", date.toLocaleString());
+    });
+
+    it("server-renders the absolute date instead of a punctuation placeholder", () => {
+      const date = new Date("2026-06-21T09:30:00Z");
+      const html = renderToString(<RelativeTime date={date} />);
+
+      expect(html).not.toContain("...");
+      expect(html).toContain("<time");
+      expect(html).toContain('dateTime="2026-06-21T09:30:00.000Z"');
+      expect(html).toContain("Jun 21, 2026, 9:30 AM UTC");
+    });
+
+    it("server-renders a custom fallback when one is given", () => {
+      const html = renderToString(
+        <RelativeTime date={new Date("2026-06-21T09:30:00Z")} fallback="Recently" />,
+      );
+      expect(html).toContain(">Recently</time>");
+    });
+  });
+
+  describe("Stable timer", () => {
+    it("keeps the interval when re-rendered with a new Date for the same instant", () => {
+      const setIntervalSpy = vi.spyOn(global, "setInterval");
+      const clearIntervalSpy = vi.spyOn(global, "clearInterval");
+      const time = SYSTEM_TIME.getTime() - 15 * 60 * 1000;
+
+      const { rerender } = render(<RelativeTime date={new Date(time)} />);
+      const started = setIntervalSpy.mock.calls.length;
+      rerender(<RelativeTime date={new Date(time)} />);
+      rerender(<RelativeTime date={new Date(time)} />);
+
+      expect(started).toBe(1);
+      expect(setIntervalSpy).toHaveBeenCalledTimes(1);
+      expect(clearIntervalSpy).not.toHaveBeenCalled();
+      setIntervalSpy.mockRestore();
+      clearIntervalSpy.mockRestore();
+    });
+
+    it("shows the new time when the timestamp itself changes", () => {
+      const { rerender } = render(
+        <RelativeTime date={new Date(SYSTEM_TIME.getTime() - 15 * 60 * 1000)} />,
+      );
+      rerender(<RelativeTime date={new Date(SYSTEM_TIME.getTime() - 3 * 24 * 60 * 60 * 1000)} />);
+
+      expect(screen.getByText(/3 days ago/i)).toBeInTheDocument();
     });
   });
 });
