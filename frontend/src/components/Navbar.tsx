@@ -11,7 +11,7 @@ const CreateCampaignForm = dynamic(
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { IconButton } from "@/components/ui/icon-button";
 import { Heart, Menu, X, Search } from "lucide-react";
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useSyncExternalStore } from "react";
 import { openCommandPalette } from "@/components/CommandPalette";
 
 const NAV_LINKS = [
@@ -30,10 +30,14 @@ export function Navbar() {
   const pathname = usePathname();
 
   // Detect Mac vs Windows/Linux for the shortcut badge.
-  const [isMac, setIsMac] = useState(false);
-  useEffect(() => {
-    setIsMac(/Mac|iPhone|iPad|iPod/.test(navigator.platform));
-  }, []);
+  const isMac = useSyncExternalStore(
+    () => () => {},
+    () => {
+      const nav = navigator as Navigator & { userAgentData?: { platform?: string } };
+      return /Mac|iPhone|iPad|iPod/.test(nav.userAgentData?.platform ?? navigator.userAgent);
+    },
+    () => false,
+  );
   const shortcutLabel = isMac ? "⌘K" : "Ctrl+K";
 
   // Focus trap + ESC close
