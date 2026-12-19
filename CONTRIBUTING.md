@@ -128,6 +128,14 @@ npm run build
 npm run test
 ```
 
+### Shell scripts
+
+Before opening a PR that touches `scripts/`, run:
+
+```bash
+shellcheck scripts/*.sh
+```
+
 ### Gas Estimation Guidelines
 
 Every new contract function added to the project must be checked for resource

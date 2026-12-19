@@ -10,7 +10,8 @@ DEPLOY_RECORD="$ROOT_DIR/scripts/deployments.json"
 # Default values
 NETWORK="testnet"
 SOURCE="deployer"
-WASM="$ROOT_DIR/contracts/stellar-give/target/wasm32v1-none/release/stellar_give.wasm"
+WASM="$ROOT_DIR/contracts/stellar-give/target/wasm32v1-none/release/stellar_give.optimized.wasm"
+ADMIN=""
 FORCE=false
 
 usage() {
@@ -21,7 +22,8 @@ Usage:
 Options:
   --network <network>   Stellar network (default: testnet)
   --source  <alias>     Stellar key alias for deployer (default: deployer)
-  --wasm    <path>      Path to compiled WASM (default: auto-detected)
+  --admin   <address-or-alias>  Initialize contract with this platform admin
+  --wasm    <path>      Path to compiled WASM (default: optimized artifact)
   --force               Redeploy even if a prior deployment record exists
   -h, --help            Show this help
 
@@ -52,6 +54,7 @@ while [[ "$#" -gt 0 ]]; do
   case "$1" in
     --network) require_value "$1" "${2-}"; NETWORK="$2"; shift 2 ;;
     --source)  require_value "$1" "${2-}"; SOURCE="$2";  shift 2 ;;
+    --admin)   require_value "$1" "${2-}"; ADMIN="$2";   shift 2 ;;
     --wasm)    require_value "$1" "${2-}"; WASM="$2";    shift 2 ;;
     --force)   FORCE=true;   shift   ;;
     -h|--help) usage; exit 0          ;;
@@ -105,8 +108,8 @@ mkdir -p "$(dirname "$LOG_FILE")"
 } >> "$LOG_FILE"
 
 # --- Detect CLI ------------------------------------------------------------------
-if   command -v soroban >/dev/null 2>&1; then CLI="soroban"
-elif command -v stellar >/dev/null 2>&1; then CLI="stellar"
+if command -v stellar >/dev/null 2>&1; then CLI="stellar"
+elif command -v soroban >/dev/null 2>&1; then CLI="soroban"
 else
   echo "error: neither 'soroban' nor 'stellar' CLI found in PATH" | tee -a "$LOG_FILE" >&2
   exit 1
@@ -139,11 +142,7 @@ if [ ! -f "$WASM" ]; then
   echo "WASM not found; building …" | tee -a "$LOG_FILE"
   CONTRACT_DIR="$ROOT_DIR/contracts/stellar-give"
   [ -d "$CONTRACT_DIR" ] || { echo "error: $CONTRACT_DIR not found" >&2; exit 1; }
-  (
-    cd "$CONTRACT_DIR"
-    rustup target add wasm32v1-none >/dev/null 2>&1 || true
-    cargo build --target wasm32v1-none --release
-  )
+  bash "$ROOT_DIR/scripts/build-contract.sh" | tee -a "$LOG_FILE"
 fi
 [ -f "$WASM" ] || { echo "error: WASM not found at $WASM" | tee -a "$LOG_FILE" >&2; exit 1; }
 
@@ -159,33 +158,68 @@ echo "WASM SHA-256: $WASM_HASH" | tee -a "$LOG_FILE"
 
 # --- Deploy ----------------------------------------------------------------------
 echo "Deploying to $NETWORK …" | tee -a "$LOG_FILE"
-DEPLOY_OUTPUT=$($CLI contract deploy --wasm "$WASM" --network "$NETWORK" --source "$SOURCE" 2>&1)
+DEPLOY_OUTPUT=$("$CLI" contract deploy --wasm "$WASM" --network "$NETWORK" --source "$SOURCE" 2>&1)
 echo "$DEPLOY_OUTPUT" >> "$LOG_FILE"
 
-CONTRACT_ID=$(echo "$DEPLOY_OUTPUT" | grep -Eo 'C[A-Z0-9]{55}' | head -n 1 || true)
+CONTRACT_ID=$(printf '%s\n' "$DEPLOY_OUTPUT" | grep -Eo 'C[A-Z0-9]{55}' | head -n 1 || true)
 if [ -z "$CONTRACT_ID" ]; then
   echo "error: could not parse contract ID from CLI output" | tee -a "$LOG_FILE" >&2
   exit 1
 fi
 echo "Contract ID: $CONTRACT_ID" | tee -a "$LOG_FILE"
 
+ADMIN_ADDRESS=""
+if [ -n "$ADMIN" ]; then
+  if "$CLI" keys address "$ADMIN" >/dev/null 2>&1; then
+    ADMIN_ADDRESS=$("$CLI" keys address "$ADMIN")
+  elif [[ "$ADMIN" =~ ^G[A-Z2-7]{55}$ ]]; then
+    ADMIN_ADDRESS="$ADMIN"
+  else
+    echo "error: --admin '$ADMIN' is neither a Stellar address nor a known key alias" | tee -a "$LOG_FILE" >&2
+    exit 1
+  fi
+
+  echo "Initializing contract with admin $ADMIN_ADDRESS …" | tee -a "$LOG_FILE"
+  if ! INITIALIZE_OUTPUT=$("$CLI" contract invoke \
+    --id "$CONTRACT_ID" \
+    --source-account "$SOURCE" \
+    --network "$NETWORK" \
+    -- initialize --admin "$ADMIN_ADDRESS" 2>&1); then
+    echo "$INITIALIZE_OUTPUT" | tee -a "$LOG_FILE" >&2
+    echo "error: contract initialization failed" | tee -a "$LOG_FILE" >&2
+    exit 1
+  fi
+  echo "$INITIALIZE_OUTPUT" >> "$LOG_FILE"
+  echo "Contract initialized successfully." | tee -a "$LOG_FILE"
+else
+  echo "WARNING: Contract deployed but is uninitialized." | tee -a "$LOG_FILE" >&2
+  echo "         Initialize it with:" | tee -a "$LOG_FILE" >&2
+  echo "         $CLI contract invoke --id $CONTRACT_ID --source-account $SOURCE --network $NETWORK -- initialize --admin \"<ADMIN_ADDRESS>\"" | tee -a "$LOG_FILE" >&2
+fi
+
 # --- Write deployment record (JSON) ----------------------------------------------
 TIMESTAMP=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
-NEW_ENTRY="{\"network\":\"$NETWORK\",\"contractId\":\"$CONTRACT_ID\",\"wasmHash\":\"$WASM_HASH\",\"source\":\"$SOURCE\",\"deployedAt\":\"$TIMESTAMP\"}"
-
-if [ -f "$DEPLOY_RECORD" ]; then
-  # Remove any previous entry for this network, append the new one
-  python3 - "$DEPLOY_RECORD" "$NEW_ENTRY" <<'PYEOF'
+python3 - "$DEPLOY_RECORD" "$NETWORK" "$CONTRACT_ID" "$WASM_HASH" "$SOURCE" "$ADMIN_ADDRESS" "$TIMESTAMP" <<'PYEOF'
 import json, sys
-path, entry = sys.argv[1], json.loads(sys.argv[2])
-records = json.load(open(path))
-records = [r for r in records if r.get("network") != entry["network"]]
+path, network, contract_id, wasm_hash, source, admin, timestamp = sys.argv[1:]
+try:
+    with open(path, encoding="utf-8") as handle:
+        records = json.load(handle)
+except (FileNotFoundError, json.JSONDecodeError):
+    records = []
+entry = {
+    "network": network,
+    "contractId": contract_id,
+    "wasmHash": wasm_hash,
+    "source": source,
+    "admin": admin,
+    "deployedAt": timestamp,
+}
+records = [record for record in records if record.get("network") != network]
 records.append(entry)
-json.dump(records, open(path, "w"), indent=2)
+with open(path, "w", encoding="utf-8") as handle:
+    json.dump(records, handle, indent=2)
 PYEOF
-else
-  echo "[$NEW_ENTRY]" | python3 -m json.tool > "$DEPLOY_RECORD"
-fi
 echo "Deployment record updated: $DEPLOY_RECORD" | tee -a "$LOG_FILE"
 
 # --- Update frontend/.env.local --------------------------------------------------
