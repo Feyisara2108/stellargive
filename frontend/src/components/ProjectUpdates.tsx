@@ -9,9 +9,7 @@ import { ScrollText, Plus } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { useQueryClient } from "@tanstack/react-query";
 import { PostUpdateForm } from "./PostUpdateForm";
-import { notify } from "@/lib/toast";
 import { renderMarkdown } from "@/lib/sanitize";
-import type { CampaignUpdate } from "@/lib/soroban";
 
 type OptimisticUpdate = {
   id: string;
@@ -47,40 +45,19 @@ export function ProjectUpdates({ campaignId }: { campaignId: bigint }) {
       isOptimistic: true,
     };
 
-    // Prepend optimistically to local state and query cache immediately.
+    // The optimistic entry lives in local state only; the query cache holds
+    // confirmed updates, so the pending update is rendered exactly once.
     setOptimisticUpdates((prev) => [optimisticUpdate, ...prev]);
-    queryClient.setQueryData<CampaignUpdate[]>(["updates", campaignId.toString()], (old = []) => [
-      optimisticUpdate,
-      ...old,
-    ]);
-
-    // Close the form right away — the update is already visible in the timeline.
-    setShowForm(false);
 
     try {
       await addUpdate.mutateAsync({ campaignId, content: trimmedContent });
       // Reconcile: replace optimistic entry with the confirmed on-chain data.
       await queryClient.invalidateQueries({ queryKey: ["updates", campaignId.toString()] });
       setOptimisticUpdates((prev) => prev.filter((u) => u.id !== optimisticUpdate.id));
-      notify.success("Update posted successfully");
     } catch (error: unknown) {
-      // Rollback: remove optimistic entry from both local state and query cache.
+      // Rollback. `useAddUpdate` already toasts the error and the form shows it
+      // inline, so no second toast is raised here.
       setOptimisticUpdates((prev) => prev.filter((u) => u.id !== optimisticUpdate.id));
-      queryClient.setQueryData<CampaignUpdate[]>(["updates", campaignId.toString()], (old = []) =>
-        old.filter((u) => {
-          if (typeof u?.id === "string" && u.id) {
-            return u.id !== optimisticUpdate.id;
-          }
-          return true;
-        }),
-      );
-      const message =
-        error instanceof Error
-          ? error.message
-          : typeof error === "object" && error !== null && "message" in error
-            ? String((error as { message: unknown }).message)
-            : "Unable to post update. Please try again.";
-      notify.error(message);
       throw error;
     }
   };
@@ -126,9 +103,9 @@ export function ProjectUpdates({ campaignId }: { campaignId: bigint }) {
           <p className="text-sm text-muted-foreground text-center py-4">No updates yet.</p>
         )}
 
-        {sorted.map((update, i) => (
+        {sorted.map((update) => (
           <div
-            key={update.id ?? `${update.content}-${i}`}
+            key={update.id ?? `${update.timestamp}-${update.content}`}
             className="space-y-1 pb-4 border-b last:border-0 last:pb-0"
           >
             <div

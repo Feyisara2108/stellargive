@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { ProjectUpdates } from "./ProjectUpdates";
 
 vi.mock("@/hooks/useSoroban", async () =>
@@ -30,6 +30,7 @@ vi.mock("sonner", () => ({
 
 import { useGetUpdates, useCampaign, useAddUpdate } from "@/hooks/useSoroban";
 import { useWallet } from "@/lib/WalletProvider";
+import { toast } from "sonner";
 
 const CAMPAIGN_ID = 1n;
 const CREATOR = "GA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVSGZ";
@@ -156,6 +157,50 @@ describe("ProjectUpdates — posting", () => {
 
     expect(screen.getByText("Fresh update", { selector: "p" })).toBeInTheDocument();
     expect(mutateAsync).toHaveBeenCalledWith({ campaignId: CAMPAIGN_ID, content: "Fresh update" });
+  });
+
+  it("renders a pending update exactly once", async () => {
+    mockUpdates([makeUpdate("Existing update", 60)], false);
+    vi.mocked(useWallet).mockReturnValue({ address: CREATOR } as any);
+    const mutateAsync = vi.fn().mockReturnValue(new Promise(() => {}));
+    vi.mocked(useAddUpdate).mockReturnValue({ mutateAsync, isPending: true } as any);
+
+    render(<ProjectUpdates campaignId={CAMPAIGN_ID} />);
+    fireEvent.click(screen.getByRole("button", { name: /Post Update/i }));
+    fireEvent.change(screen.getByPlaceholderText(/Tell your backers/i), {
+      target: { value: "Fresh update" },
+    });
+    const submitButton = screen
+      .getAllByRole("button", { name: /Post Update/i })
+      .find((button) => button.getAttribute("type") === "submit");
+    await act(async () => {
+      fireEvent.click(submitButton!);
+    });
+
+    expect(screen.getAllByText("Fresh update", { selector: "p" })).toHaveLength(1);
+  });
+
+  it("shows the failure inline without raising a second toast", async () => {
+    mockUpdates([], false);
+    vi.mocked(useWallet).mockReturnValue({ address: CREATOR } as any);
+    const mutateAsync = vi.fn().mockRejectedValue(new Error("Transaction rejected"));
+    vi.mocked(useAddUpdate).mockReturnValue({ mutateAsync, isPending: false } as any);
+
+    render(<ProjectUpdates campaignId={CAMPAIGN_ID} />);
+    fireEvent.click(screen.getByRole("button", { name: /Post Update/i }));
+    fireEvent.change(screen.getByPlaceholderText(/Tell your backers/i), {
+      target: { value: "Doomed update" },
+    });
+    const submitButton = screen
+      .getAllByRole("button", { name: /Post Update/i })
+      .find((button) => button.getAttribute("type") === "submit");
+    await act(async () => {
+      fireEvent.click(submitButton!);
+    });
+
+    expect(screen.getByText("Transaction rejected")).toBeInTheDocument();
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(screen.queryByText("Doomed update", { selector: "p" })).not.toBeInTheDocument();
   });
 });
 
