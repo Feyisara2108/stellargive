@@ -87,15 +87,13 @@ export function CommandPalette({ open: openProp, onOpenChange }: CommandPaletteP
   );
 
   const [search, setSearch] = useState("");
-  const [announcement, setAnnouncement] = useState("");
+  const [announcementState, setAnnouncement] = useState("");
   const router = useRouter();
   const [activeIndex, setActiveIndex] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
-  const [recentCampaigns, setRecentCampaigns] = useState<{ id: string; title: string }[]>([]);
-
-  useEffect(() => {
-    if (open) setRecentCampaigns(getRecentCampaigns());
-  }, [open]);
+  // Read when the palette opens (keyed on `open`), not synced through an effect.
+  const recentCampaigns = useMemo(() => (open ? getRecentCampaigns() : []), [open]);
+  const announcement = open ? announcementState : "";
 
   const { resolvedTheme, setTheme } = useTheme();
   const { connect, isConnected } = useWallet();
@@ -175,10 +173,7 @@ export function CommandPalette({ open: openProp, onOpenChange }: CommandPaletteP
   const filteredItems = useMemo(() => sections.flatMap((s) => s.items), [sections]);
 
   useEffect(() => {
-    if (!open) {
-      setAnnouncement("");
-      return;
-    }
+    if (!open) return;
 
     const count = filteredItems.length;
     const message =
@@ -194,16 +189,13 @@ export function CommandPalette({ open: openProp, onOpenChange }: CommandPaletteP
   const handleSelect = (item: CommandItem) => {
     setOpen(false);
     setSearch("");
+    setActiveIndex(0);
     if (item.onSelect) {
       item.onSelect();
     } else if (item.href) {
       router.push(item.href);
     }
   };
-
-  useEffect(() => {
-    setActiveIndex(0);
-  }, [filteredItems.length]);
 
   useEffect(() => {
     const el = listRef.current?.children[activeIndex];
@@ -247,7 +239,10 @@ export function CommandPalette({ open: openProp, onOpenChange }: CommandPaletteP
           <Input
             placeholder="Search campaigns..."
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setActiveIndex(0);
+            }}
             className="border-0 focus-visible:ring-0 focus-visible:ring-offset-0 h-12"
             autoFocus
             aria-label="Search commands"
