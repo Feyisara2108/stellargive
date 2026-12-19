@@ -115,14 +115,19 @@ export function getContractErrorCode(error: unknown): number | null {
   return match ? Number(match[1]) : null;
 }
 
+/** Messages that mean the user deliberately declined the wallet request. */
+const USER_CANCELLATION_MESSAGES = [
+  "user declined",
+  "user rejected",
+  "user denied",
+  "cancelled",
+  "canceled",
+  "wallet error",
+];
+
 export function isUserCancellation(error: unknown): boolean {
-  const message = errorMessage(error);
-  return (
-    message.includes("User declined") ||
-    message.includes("cancelled") ||
-    message.includes("Wallet error") ||
-    message.includes("User rejected")
-  );
+  const message = errorMessage(error).toLowerCase();
+  return USER_CANCELLATION_MESSAGES.some((pattern) => message.includes(pattern));
 }
 
 /** Maps contract failures and common wallet/network errors to shared UI copy. */
