@@ -85,29 +85,34 @@ function ActivityContent() {
   const [searchTerm, setSearchTerm] = useState(() => searchParams.get("search") ?? "");
   const [events, setEvents] = useState<SorobanEvent[]>([]);
   const [showIndicator, setShowIndicator] = useState(false);
+  const [mergedFrom, setMergedFrom] = useState<typeof fetchedEvents>(undefined);
 
   const debouncedSearch = useDebouncedValue(searchTerm.trim().toLowerCase(), SEARCH_DEBOUNCE_MS);
 
-  useEffect(() => {
+  // Merge each new fetch into the accumulated list while rendering (keyed on
+  // the fetched array) instead of copying it into state from an effect.
+  if (fetchedEvents !== mergedFrom) {
+    setMergedFrom(fetchedEvents);
     if (Array.isArray(fetchedEvents)) {
-      setEvents((prev) => {
-        const existingIds = new Set(prev.map((e) => e.id));
-        // Drop non-object entries up front so the render path only ever deals
-        // with (possibly incomplete) event objects.
-        const newEvents = (fetchedEvents as SorobanEvent[]).filter(
-          (e: SorobanEvent) => e && typeof e === "object" && !existingIds.has(e.id),
-        );
-        if (newEvents.length > 0) {
-          if (prev.length > 0) {
-            setShowIndicator(true);
-            setTimeout(() => setShowIndicator(false), 4000);
-          }
-          return [...newEvents, ...prev];
-        }
-        return prev;
-      });
+      const existingIds = new Set(events.map((e) => e.id));
+      // Drop non-object entries up front so the render path only ever deals
+      // with (possibly incomplete) event objects.
+      const newEvents = (fetchedEvents as SorobanEvent[]).filter(
+        (e: SorobanEvent) => e && typeof e === "object" && !existingIds.has(e.id),
+      );
+      if (newEvents.length > 0) {
+        if (events.length > 0) setShowIndicator(true);
+        setEvents([...newEvents, ...events]);
+      }
     }
-  }, [fetchedEvents]);
+  }
+
+  // Hide the "new events" indicator after a short delay.
+  useEffect(() => {
+    if (!showIndicator) return;
+    const timer = setTimeout(() => setShowIndicator(false), 4000);
+    return () => clearTimeout(timer);
+  }, [showIndicator]);
 
   // Keep the ?search= URL parameter in sync with the input (without a reload).
   useEffect(() => {

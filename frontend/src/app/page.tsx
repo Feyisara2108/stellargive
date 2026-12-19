@@ -114,14 +114,11 @@ function FeaturedCarousel() {
   const prefersReducedMotion = usePrefersReducedMotion();
   const highlights = useMemo(() => curateHighlights(campaigns ?? []), [campaigns]);
 
-  const [index, setIndex] = useState(0);
+  const [rawIndex, setIndex] = useState(0);
+  // Clamped during render if the highlight set shrinks (e.g. after a refetch).
+  const index = highlights.length > 0 ? rawIndex % highlights.length : 0;
   const [isPaused, setIsPaused] = useState(false);
   const touchStartX = useRef<number | null>(null);
-
-  // Clamp the index if the highlight set shrinks (e.g. after a refetch).
-  useEffect(() => {
-    if (index >= highlights.length) setIndex(0);
-  }, [highlights.length, index]);
 
   const goTo = useCallback(
     (next: number) => {
