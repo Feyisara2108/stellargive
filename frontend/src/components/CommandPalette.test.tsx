@@ -215,6 +215,25 @@ describe("CommandPalette", () => {
     expect(screen.queryByPlaceholderText("Search campaigns...")).not.toBeInTheDocument();
   });
 
+  it("exposes combobox semantics and tracks the active option", () => {
+    render(<CommandPalette />);
+    fireEvent.keyDown(document, { key: "k", ctrlKey: true });
+
+    const input = screen.getByRole("combobox");
+    const listbox = screen.getByRole("listbox");
+    expect(input).toHaveAttribute("aria-expanded", "true");
+    expect(input).toHaveAttribute("aria-controls", listbox.id);
+
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    const options = screen.getAllByRole("option");
+    expect(options[1]).toHaveAttribute("aria-selected", "true");
+    expect(input).toHaveAttribute("aria-activedescendant", options[1].id);
+    options.forEach((option) => expect(option).toHaveAttribute("tabindex", "-1"));
+    screen.getAllByRole("group").forEach((group) => {
+      expect(group).toHaveAttribute("aria-labelledby");
+    });
+  });
+
   it("wraps ArrowDown navigation from the last item back to the first", () => {
     render(<CommandPalette />);
     fireEvent.keyDown(document, { key: "k", ctrlKey: true });
