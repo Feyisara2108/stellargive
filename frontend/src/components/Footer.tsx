@@ -5,8 +5,8 @@ import { useState, type ReactNode } from "react";
 import { Check, Copy, Globe, Twitter } from "lucide-react";
 import { toast } from "sonner";
 import { CONTRACT_ID } from "@/lib/config";
-import { cn } from "@/lib/utils";
-import { Networks, NETWORK_PASSPHRASE } from "@/lib/network";
+import { cn, getStellarExpertNetwork } from "@/lib/utils";
+import { NETWORK_PASSPHRASE } from "@/lib/network";
 import { useRpcHealth, type RpcStatus } from "@/hooks/useRpcHealth";
 
 // GitHub is deliberately absent: the quick links beside these icons already
@@ -19,12 +19,7 @@ const SOCIAL_LINKS = [
 /** GitHub renders the repo's SECURITY.md at this path, so it stays the one link. */
 const SECURITY_POLICY_URL = "https://github.com/Feyisara2108/stellargive/blob/main/SECURITY.md";
 
-// stellar.expert's explorer only serves "testnet" and "public" — the same two
-// values AddressLink's `network` prop accepts. Any other configured network
-// falls back to testnet, matching AddressLink's own default.
-const EXPLORER_NETWORK: "testnet" | "public" =
-  NETWORK_PASSPHRASE === Networks.PUBLIC ? "public" : "testnet";
-const EXPLORER_URL = `https://stellar.expert/explorer/${EXPLORER_NETWORK}`;
+const EXPLORER_URL = `https://stellar.expert/explorer/${getStellarExpertNetwork()}`;
 
 /**
  * External link that always announces it opens in a new tab. When `label` is

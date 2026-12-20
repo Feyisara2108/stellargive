@@ -191,7 +191,7 @@ describe("utils", () => {
     it("uses the same network segment as getStellarExpertTxUrl", () => {
       network.passphrase = "Public Global Stellar Network ; September 2015";
       expect(getStellarExpertAccountUrl(ADDRESS)).toBe(
-        `https://stellar.expert/explorer/mainnet/account/${ADDRESS}`,
+        `https://stellar.expert/explorer/public/account/${ADDRESS}`,
       );
       network.passphrase = "Test SDF Network ; September 2015";
       expect(getStellarExpertAccountUrl(ADDRESS)).toBe(
@@ -216,7 +216,7 @@ describe("utils", () => {
     it("links to the public explorer for the Public passphrase", () => {
       network.passphrase = "Public Global Stellar Network ; September 2015";
       expect(getStellarExpertTxUrl(TX_HASH)).toBe(
-        `https://stellar.expert/explorer/mainnet/tx/${TX_HASH}`,
+        `https://stellar.expert/explorer/public/tx/${TX_HASH}`,
       );
     });
 
