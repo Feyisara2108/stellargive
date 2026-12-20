@@ -57,11 +57,11 @@ docs/                    Security, deployment, architecture, contributing docs
 
 1. **Install dependencies and set env files**
    ```bash
-   cp .env.example .env
-   cp .env.example frontend/.env.local
-   echo "NEXT_PUBLIC_CONTRACT_ADDRESS=CB6HVHRQYILGNKW7RBB66BC6TDBIEWADOA2YUUV4I22RXRLA6DY6OAKT" >> frontend/.env.local
+   cp frontend/.env.example frontend/.env.local
    cd frontend && npm ci
    ```
+   `frontend/.env.example` provides the frontend's testnet contract and network
+   settings; the root `.env.example` is for Docker service configuration.
 2. **Run local checks**
    ```bash
    cd ../contracts/stellar-give && cargo test
@@ -100,6 +100,7 @@ You can run the entire StellarGive stack locally using Docker and Docker Compose
    ```bash
    cp .env.example .env
    ```
+   The root `.env` configures Docker service ports and local stack settings.
    You can customize the ports and node environment in the `.env` file:
    - `STELLAR_PORT_RPC`: Port for Soroban RPC (default: `8000`)
    - `STELLAR_PORT_FRIENDBOT`: Port for Friendbot funder utility (default: `8001`)

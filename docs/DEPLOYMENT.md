@@ -35,14 +35,23 @@ stellar network add --global testnet \
 ## 2. Prepare Environment
 
 ```bash
-cp .env.example .env
-cp .env.example frontend/.env.local
+cp frontend/.env.example frontend/.env.local
 ```
 
-Set:
+The frontend example provides testnet values for these frontend variables:
+
 - `NEXT_PUBLIC_SOROBAN_RPC_URL`
 - `NEXT_PUBLIC_NETWORK_PASSPHRASE`
-- `NEXT_PUBLIC_CONTRACT_ADDRESS` (use current deployed ID or fill after deploy)
+- `NEXT_PUBLIC_CONTRACT_ID`
+
+Export the configured ID for the CLI commands below:
+
+```bash
+export NEXT_PUBLIC_CONTRACT_ID="$(sed -n 's/^NEXT_PUBLIC_CONTRACT_ID=//p' frontend/.env.local)"
+```
+
+After deployment, the deploy script updates `frontend/.env.local`; run the
+export command again to use the new ID in this shell.
 
 ## 3. Fund a Testnet Identity
 
@@ -84,8 +93,8 @@ stellar contract invoke \
 ## 5. Verify Deployment
 
 ```bash
-stellar contract info interface --contract-id "$NEXT_PUBLIC_CONTRACT_ADDRESS" --network testnet
-stellar contract invoke --id "$NEXT_PUBLIC_CONTRACT_ADDRESS" --source-account copilot-deployer --network testnet -- get_owner
+stellar contract info interface --contract-id "$NEXT_PUBLIC_CONTRACT_ID" --network testnet
+stellar contract invoke --id "$NEXT_PUBLIC_CONTRACT_ID" --source-account copilot-deployer --network testnet -- get_owner
 ```
 
 Example with the current live contract:
@@ -108,7 +117,7 @@ Also validate:
 ## 6. Sync ABI to Frontend
 
 ```bash
-./scripts/sync-abi.sh --contract-id "$NEXT_PUBLIC_CONTRACT_ADDRESS" --network testnet
+./scripts/sync-abi.sh --contract-id "$NEXT_PUBLIC_CONTRACT_ID" --network testnet
 ```
 
 Outputs:
