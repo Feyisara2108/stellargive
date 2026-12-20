@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useCallback, useEffect, useRef } from "react";
+import React, { useState, useCallback, useRef } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
@@ -93,7 +93,9 @@ function CampaignCardComponent({
   const [imgError, setImgError] = useState(false);
   const [donateOpen, setDonateOpen] = useState(false);
   const [donateAmount, setDonateAmount] = useState<string | undefined>(undefined);
-  const [showUSD, setShowUSD] = useState(false);
+  // The token the USD view was enabled for; any other token shows native units.
+  const [usdToken, setUsdToken] = useState<string | null>(null);
+  const showUSD = usdToken === campaign.accepted_token;
   // Hooks are always called but results are discarded in preview mode.
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -134,12 +136,6 @@ function CampaignCardComponent({
   const decimals = tokenMeta?.decimals ?? 7;
   const symbol = tokenMeta?.symbol ?? "XLM";
   const isNativeXlm = campaign.accepted_token === NATIVE_XLM_CONTRACT_ID;
-
-  // Reset to the token's native unit whenever the card switches to a
-  // different accepted token, so a stale USD view never carries over.
-  useEffect(() => {
-    setShowUSD(false);
-  }, [campaign.accepted_token]);
 
   const raised = isMetaPending ? null : formatTokenAmount(campaign.raised_amount, decimals);
   const target = isMetaPending ? null : formatTokenAmount(campaign.target_amount, decimals);
@@ -275,7 +271,7 @@ function CampaignCardComponent({
               {canToggleUsd && (
                 <button
                   type="button"
-                  onClick={() => setShowUSD(!showUSD)}
+                  onClick={() => setUsdToken(showUSD ? null : campaign.accepted_token)}
                   className="text-[10px] font-semibold px-1.5 py-0.5 rounded border border-muted-foreground/30 hover:bg-muted text-muted-foreground transition-colors"
                   title="Toggle currency display"
                   aria-label={`Switch display to ${showUSD ? "XLM" : "USD"}`}

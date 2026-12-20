@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useEvents, useTokenMetadataBatch } from "@/hooks/useSoroban";
 import { formatTokenAmount } from "@/utils/format";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -74,11 +74,10 @@ export function RecentDonations({
    */
   onDonate?: () => void;
 }) {
-  const [visibleCount, setVisibleCount] = useState(INITIAL_BATCH_SIZE);
-
-  useEffect(() => {
-    setVisibleCount(INITIAL_BATCH_SIZE);
-  }, [campaignId]);
+  // The count is tied to the campaign it was set for; a different campaign
+  // starts again at the first batch.
+  const [batch, setBatch] = useState({ campaignId, count: INITIAL_BATCH_SIZE });
+  const visibleCount = batch.campaignId === campaignId ? batch.count : INITIAL_BATCH_SIZE;
 
   const { data: allEvents, isLoading, isError } = useEvents();
 
@@ -228,7 +227,7 @@ export function RecentDonations({
                   variant="outline"
                   size="sm"
                   className="w-full text-xs"
-                  onClick={() => setVisibleCount((prev) => prev + BATCH_SIZE)}
+                  onClick={() => setBatch({ campaignId, count: visibleCount + BATCH_SIZE })}
                 >
                   Load more
                 </Button>

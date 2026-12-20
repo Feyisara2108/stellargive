@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useRef } from "react";
+import React, { useEffect, useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { WalletProvider } from "@/lib/WalletProvider";
 import { MockWalletProvider } from "@/components/MockWalletProvider";
@@ -148,26 +148,22 @@ const useMockWallet = process.env.NEXT_PUBLIC_USE_MOCK_WALLET === "true";
 const ActiveWalletProvider = useMockWallet ? MockWalletProvider : WalletProvider;
 
 export function Providers({ children }: { children: React.ReactNode }) {
-  // useRef ensures the same QueryClient instance is reused across re-renders
-  // while still being created fresh per server request.
-  const clientRef = useRef<QueryClient | null>(null);
-  if (!clientRef.current) {
-    clientRef.current = makeQueryClient();
-  }
-  const queryClient = clientRef.current;
+  // One QueryClient per mounted Providers (fresh per server request). The
+  // persisted cache is restored once here, on the client only.
+  const [queryClient] = useState(() => {
+    const client = makeQueryClient();
+    if (typeof window !== "undefined") restoreFromStorage(client);
+    return client;
+  });
 
-  // Restore persisted cache on first render (client-side only).
-  const restoredRef = useRef(false);
-  if (typeof window !== "undefined" && !restoredRef.current) {
-    restoredRef.current = true;
-    restoreFromStorage(queryClient);
-    // Subscribe to cache updates and persist on every successful query.
-    queryClient.getQueryCache().subscribe((event) => {
+  // Persist on every successful query; unsubscribe on unmount.
+  useEffect(() => {
+    return queryClient.getQueryCache().subscribe((event) => {
       if (event?.type === "updated" && event.query.state.status === "success") {
         saveToStorage(queryClient);
       }
     });
-  }
+  }, [queryClient]);
 
   return (
     <ThemeProvider attribute="class" defaultTheme="system" enableSystem>
