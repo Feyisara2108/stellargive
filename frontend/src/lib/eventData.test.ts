@@ -18,7 +18,6 @@ vi.mock("@stellar/stellar-sdk", async (importActual) => {
 import {
   ANONYMOUS_DONOR,
   MISSING_FIELD,
-  formatEventAmount,
   formatEventWindow,
   formatStroops,
   formatTxHash,
@@ -126,26 +125,6 @@ describe("getAmountStroops", () => {
     expect(getAmountStroops({ data: {} })).toBe(0n);
     expect(getAmountStroops({ data: { amount: "junk" } })).toBe(0n);
     expect(getAmountStroops(undefined)).toBe(0n);
-  });
-});
-
-describe("formatEventAmount", () => {
-  it("formats a valid stroop amount", () => {
-    expect(formatEventAmount(makeDonationEvent("e1", "GABC", 15_000_000n))).toBe("1.5 XLM");
-  });
-
-  it("returns the placeholder when the field is missing or malformed", () => {
-    expect(formatEventAmount({ data: {} })).toBe(MISSING_FIELD);
-    expect(formatEventAmount({ data: { amount: "junk" } })).toBe(MISSING_FIELD);
-    expect(formatEventAmount({})).toBe(MISSING_FIELD);
-    expect(formatEventAmount(null)).toBe(MISSING_FIELD);
-  });
-
-  it("formats claimed and created amounts via field name", () => {
-    expect(formatEventAmount(makeClaimedEvent("c1", { amount: 15_000_000n }))).toBe("1.5 XLM");
-    expect(
-      formatEventAmount(makeCreatedEvent("c2", { target_amount: 15_000_000n }), "target_amount"),
-    ).toBe("1.5 XLM");
   });
 });
 

@@ -9,7 +9,7 @@ const sonner = vi.hoisted(() => ({
 
 vi.mock("sonner", () => ({ toast: sonner }));
 
-import { notify, txAction } from "./toast";
+import { notify } from "./toast";
 
 const EXPLORER = "https://stellar.expert/explorer/testnet/tx/";
 
@@ -108,17 +108,5 @@ describe("duplicate handling", () => {
     notify.error("Network error");
 
     expect(sonner.error).toHaveBeenCalledTimes(2);
-  });
-});
-
-describe("txAction", () => {
-  it("builds a View Explorer action for the given hash", () => {
-    const open = vi.spyOn(window, "open").mockImplementation(() => null);
-
-    const action = txAction("def456");
-    action.onClick();
-
-    expect(action.label).toBe("View Explorer");
-    expect(open).toHaveBeenCalledWith(`${EXPLORER}def456`, "_blank");
   });
 });

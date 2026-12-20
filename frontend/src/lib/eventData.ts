@@ -66,17 +66,6 @@ export function getAmountStroops(event: unknown, field = "amount"): bigint {
   return parseBigInt(getEventField(event, field)) ?? 0n;
 }
 
-/** Human amount from a named field, e.g. "12.5 XLM", or "—" when unusable. */
-export function formatEventAmount(event: unknown, field = "amount"): string {
-  const parsed = parseBigInt(getEventField(event, field));
-  if (parsed === null) return MISSING_FIELD;
-  try {
-    return `${fromStroops(parsed)} XLM`;
-  } catch {
-    return MISSING_FIELD;
-  }
-}
-
 /** Shortened tx hash for display, or null when the hash is missing/too short. */
 export function formatTxHash(value: unknown): string | null {
   if (typeof value !== "string" || value.length < 12) return null;
