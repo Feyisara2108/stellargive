@@ -55,6 +55,8 @@ else
 fi
 
 rpc_healthy() {
+  # grep -q exits early once the health JSON is found; the probe is intentionally best-effort.
+  # shellcheck disable=SC2337
   curl -sf -m 5 -X POST "$1" \
     -H 'Content-Type: application/json' \
     -d '{"jsonrpc":"2.0","id":1,"method":"getHealth"}' 2>/dev/null | grep -q '"status":"healthy"'
@@ -97,10 +99,14 @@ echo "    Friendbot at $FRIENDBOT_URL"
 
 echo "==> Ensuring local network config ($NETWORK_NAME)…"
 network_add_args=(network add "$NETWORK_NAME" --rpc-url "$RPC_URL" --network-passphrase "$PASSPHRASE")
+  # grep -q exits early on the help text; it is only a capability probe.
+# shellcheck disable=SC2337
 if "$CLI" network add --help 2>&1 | grep -q -- '--horizon-url'; then
   network_add_args+=(--horizon-url "$HORIZON_URL")
 fi
 if ! network_add_output=$("$CLI" "${network_add_args[@]}" 2>&1); then
+  # grep -q exits early once the already-existing message is found; that match is intentional.
+  # shellcheck disable=SC2337
   if printf '%s' "$network_add_output" | grep -qi 'already exists'; then
     echo "    Network config already present"
   else
@@ -179,7 +185,9 @@ touch "$FRONTEND_ENV_LOCAL"
 upsert_env() {
   local key="$1" value="$2"
   if grep -q "^${key}=" "$FRONTEND_ENV_LOCAL"; then
-    perl -pi -e "s|^${key}=.*|${key}=${value}|" "$FRONTEND_ENV_LOCAL"
+    ENV_KEY="$key" ENV_VALUE="$value" perl -pi -e \
+      'my $prefix = $ENV{"ENV_KEY"} . "="; if (index($_, $prefix) == 0) { $_ = $prefix . $ENV{"ENV_VALUE"} . "\n"; }' \
+      "$FRONTEND_ENV_LOCAL" "$FRONTEND_ENV_LOCAL"
   else
     echo "${key}=${value}" >> "$FRONTEND_ENV_LOCAL"
   fi

@@ -4,8 +4,10 @@ set -euo pipefail
 # Load env vars from root .env if present and not already set
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 if [ -f "$ROOT_DIR/.env" ]; then
-  # shellcheck disable=SC1090
-  set -a; source "$ROOT_DIR/.env"; set +a
+  set -a
+  # shellcheck disable=SC1090,SC1091
+  source "$ROOT_DIR/.env"
+  set +a
 fi
 
 # Allow the deployer alias to come from env (DEPLOYER_ALIAS) or the flag below
@@ -54,6 +56,13 @@ else
 fi
 
 PUBLIC_KEY="$(stellar keys address "$ALIAS")"
+if curl --fail --silent --show-error "https://horizon-testnet.stellar.org/accounts/$PUBLIC_KEY" >/dev/null 2>&1; then
+  echo "Account $PUBLIC_KEY is already funded."
+  echo "Alias: $ALIAS"
+  echo "Public Key: $PUBLIC_KEY"
+  exit 0
+fi
+
 echo "Funding $PUBLIC_KEY via Friendbot..."
 curl --fail --silent --show-error "https://friendbot.stellar.org/?addr=$PUBLIC_KEY" >/dev/null
 
