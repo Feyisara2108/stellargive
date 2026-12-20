@@ -12,7 +12,11 @@ import { ThemeToggle } from "@/components/ThemeToggle";
 import { IconButton } from "@/components/ui/icon-button";
 import { Heart, Menu, X, Search } from "lucide-react";
 import { useState, useEffect, useRef, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 import { openCommandPalette } from "@/components/CommandPalette";
+
+const FOCUSABLE_SELECTOR =
+  'a[href], button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 const NAV_LINKS = [
   { href: "/explore", label: "Explore" },
@@ -47,27 +51,40 @@ export function Navbar() {
     const drawer = drawerRef.current;
     if (!drawer) return;
 
-    const focusable = Array.from(
-      drawer.querySelectorAll<HTMLElement>(
-        'a[href], button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])',
-      ),
-    );
-    focusable[0]?.focus();
+    drawer.querySelector<HTMLElement>(FOCUSABLE_SELECTOR)?.focus();
+
+    // A dialog opened from inside the drawer (e.g. the create-campaign form)
+    // owns Escape and Tab while it is open.
+    const isInNestedDialog = (target: EventTarget | null) => {
+      if (!(target instanceof Element)) return false;
+      const dialog = target.closest('[role="dialog"], [role="alertdialog"]');
+      return dialog !== null && dialog !== drawer;
+    };
 
     const handleKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || isInNestedDialog(e.target)) return;
       if (e.key === "Escape") {
         setMobileMenuOpen(false);
         return;
       }
-      if (e.key !== "Tab" || focusable.length === 0) return;
+      if (e.key !== "Tab") return;
+      // Read the controls now rather than on open: the lazily loaded
+      // create-campaign form and the wallet dropdown's Disconnect button can
+      // appear after the drawer opens.
+      const focusable = Array.from(drawer.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
+      if (focusable.length === 0) return;
       const first = focusable[0];
       const last = focusable[focusable.length - 1];
-      if (e.shiftKey) {
-        if (document.activeElement === first) {
+      const active = document.activeElement;
+      if (!drawer.contains(active)) {
+        e.preventDefault();
+        (e.shiftKey ? last : first).focus();
+      } else if (e.shiftKey) {
+        if (active === first) {
           e.preventDefault();
           last.focus();
         }
-      } else if (document.activeElement === last) {
+      } else if (active === last) {
         e.preventDefault();
         first.focus();
       }
@@ -171,72 +188,81 @@ export function Navbar() {
 
       {/* The backdrop and drawer are only mounted while the menu is open, so
           the controls they repeat (theme picker, create-campaign dialog,
-          wallet button) exist once in the DOM and the accessibility tree. */}
-      {mobileMenuOpen && (
-        <>
-          {/* Backdrop */}
-          <div className="fixed inset-0 z-40 bg-black/40" aria-hidden="true" onClick={closeMenu} />
+          wallet button) exist once in the DOM and the accessibility tree.
+          They are portalled to <body> because the header's backdrop-filter
+          would otherwise become the containing block for these fixed
+          elements, sizing them to the 64px header instead of the viewport. */}
+      {mobileMenuOpen &&
+        createPortal(
+          <>
+            {/* Backdrop */}
+            <div
+              className="fixed inset-0 z-40 bg-black/40"
+              aria-hidden="true"
+              onClick={closeMenu}
+            />
 
-          {/* Mobile drawer */}
-          <div
-            id="mobile-drawer"
-            ref={drawerRef}
-            role="dialog"
-            aria-modal="true"
-            aria-label="Navigation menu"
-            className="fixed inset-y-0 left-0 z-50 w-72 bg-background shadow-xl"
-          >
-            <div className="flex items-center justify-between p-4 border-b">
-              <span className="text-lg font-semibold">Menu</span>
-              <IconButton onClick={closeMenu} aria-label="Close menu">
-                <X size={20} />
-              </IconButton>
+            {/* Mobile drawer */}
+            <div
+              id="mobile-drawer"
+              ref={drawerRef}
+              role="dialog"
+              aria-modal="true"
+              aria-label="Navigation menu"
+              className="fixed inset-y-0 left-0 z-50 w-72 bg-background shadow-xl"
+            >
+              <div className="flex items-center justify-between p-4 border-b">
+                <span className="text-lg font-semibold">Menu</span>
+                <IconButton onClick={closeMenu} aria-label="Close menu">
+                  <X size={20} />
+                </IconButton>
+              </div>
+              <nav className="flex flex-col p-4 space-y-4" aria-label="Mobile navigation">
+                {NAV_LINKS.map((link) => {
+                  const isActive = pathname
+                    ? pathname === link.href || pathname.startsWith(`${link.href}/`)
+                    : false;
+                  return (
+                    <Link
+                      key={link.href}
+                      href={link.href}
+                      aria-current={isActive ? "page" : undefined}
+                      className={`text-base font-medium transition-colors py-1 ${
+                        isActive ? "text-primary" : "text-muted-foreground hover:text-foreground"
+                      }`}
+                      onClick={closeMenu}
+                    >
+                      {link.label}
+                    </Link>
+                  );
+                })}
+                <div className="pt-2 border-t">
+                  <CreateCampaignForm />
+                </div>
+                {/* Search trigger in mobile drawer */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    closeMenu();
+                    openCommandPalette();
+                  }}
+                  className="flex items-center gap-2 text-base font-medium text-muted-foreground hover:text-foreground transition-colors py-1"
+                  aria-label={`Search campaigns (${shortcutLabel})`}
+                >
+                  <Search className="w-4 h-4" aria-hidden="true" />
+                  Search campaigns
+                </button>
+                <div className="flex items-center gap-3">
+                  <ThemeToggle />
+                </div>
+                <div>
+                  <WalletConnect />
+                </div>
+              </nav>
             </div>
-            <nav className="flex flex-col p-4 space-y-4" aria-label="Mobile navigation">
-              {NAV_LINKS.map((link) => {
-                const isActive = pathname
-                  ? pathname === link.href || pathname.startsWith(`${link.href}/`)
-                  : false;
-                return (
-                  <Link
-                    key={link.href}
-                    href={link.href}
-                    aria-current={isActive ? "page" : undefined}
-                    className={`text-base font-medium transition-colors py-1 ${
-                      isActive ? "text-primary" : "text-muted-foreground hover:text-foreground"
-                    }`}
-                    onClick={closeMenu}
-                  >
-                    {link.label}
-                  </Link>
-                );
-              })}
-              <div className="pt-2 border-t">
-                <CreateCampaignForm />
-              </div>
-              {/* Search trigger in mobile drawer */}
-              <button
-                type="button"
-                onClick={() => {
-                  closeMenu();
-                  openCommandPalette();
-                }}
-                className="flex items-center gap-2 text-base font-medium text-muted-foreground hover:text-foreground transition-colors py-1"
-                aria-label={`Search campaigns (${shortcutLabel})`}
-              >
-                <Search className="w-4 h-4" aria-hidden="true" />
-                Search campaigns
-              </button>
-              <div className="flex items-center gap-3">
-                <ThemeToggle />
-              </div>
-              <div>
-                <WalletConnect />
-              </div>
-            </nav>
-          </div>
-        </>
-      )}
+          </>,
+          document.body,
+        )}
     </header>
   );
 }
