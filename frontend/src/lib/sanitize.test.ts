@@ -2,33 +2,9 @@ import { describe, it, expect } from "vitest";
 import {
   DEDICATION_MAX_LENGTH,
   renderMarkdown,
-  sanitizeHtml,
   sanitizeMessage,
   sanitizeUrl,
 } from "./sanitize";
-
-describe("sanitizeHtml", () => {
-  it("removes script tags and keeps text content", () => {
-    const malicious = "<script>alert(1)</script>hello";
-    expect(sanitizeHtml(malicious)).toBe("hello");
-  });
-
-  it("removes script tags inside other elements and filters unallowed tags", () => {
-    const malicious = "<div><script>alert(1)</script>hello</div>";
-    // Allowed tags: ["p", "br", "strong", "em", "u"]
-    expect(sanitizeHtml(malicious)).toBe("hello");
-  });
-
-  it("keeps allowed tags", () => {
-    const safe = "<p>hello <strong>world</strong></p>";
-    expect(sanitizeHtml(safe)).toBe("<p>hello <strong>world</strong></p>");
-  });
-
-  it("removes onload and other event handlers", () => {
-    const malicious = '<p onload="alert(1)">hello</p>';
-    expect(sanitizeHtml(malicious)).toBe("<p>hello</p>");
-  });
-});
 
 describe("sanitizeUrl", () => {
   it("removes javascript: protocols", () => {

@@ -65,15 +65,3 @@ export const notify = {
     }
   },
 };
-
-/**
- * Generate a standardized explorer action for transaction hash.
- * @param hash - Transaction hash
- * @returns Action object for sonner toast
- */
-export function txAction(hash: string) {
-  return {
-    label: "View Explorer",
-    onClick: () => window.open(`https://stellar.expert/explorer/testnet/tx/${hash}`, "_blank"),
-  };
-}

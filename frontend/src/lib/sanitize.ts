@@ -1,17 +1,5 @@
 import DOMPurify from "dompurify";
 
-/**
- * Sanitizes HTML strings using DOMPurify with a strict tag whitelist to prevent XSS.
- * Safe for both Client and Server execution.
- */
-export const sanitizeHtml = (html: string): string => {
-  if (!html) return "";
-  if (typeof window !== "undefined") {
-    return DOMPurify.sanitize(html, { ALLOWED_TAGS: ["p", "br", "strong", "em", "u"] });
-  }
-  return html;
-};
-
 /** Max dedication length; comfortably under the contract's 250-byte MAX_COMMENT_LEN. */
 export const DEDICATION_MAX_LENGTH = 140;
 
