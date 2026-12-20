@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -8,7 +8,8 @@ import { Badge } from "@/components/ui/badge";
 import { Loader2, Plus, Check, ChevronDown, Coins, AlertTriangle, ShieldCheck } from "lucide-react";
 import type { TokenMetadata } from "@/lib/soroban";
 import { useTokenMetadata } from "@/hooks/useSoroban";
-import { toast } from "sonner";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
+import { isValidContractAddress } from "@/lib/strkey";
 import { NATIVE_XLM_CONTRACT_ID, USDC_CONTRACT_ID } from "@/lib/tokens";
 
 // Predefined tokens for campaign creation. Addresses are network-specific: XLM and USDC
@@ -33,32 +34,47 @@ export interface RecentToken {
   symbol: string;
 }
 
-function loadRecentTokens(): RecentToken[] {
-  try {
-    const parsed: unknown = JSON.parse(window.localStorage.getItem(RECENT_TOKENS_KEY) ?? "[]");
-    if (!Array.isArray(parsed)) return [];
-    return parsed
-      .filter(
-        (t): t is RecentToken =>
-          !!t && typeof t.address === "string" && typeof t.symbol === "string",
-      )
-      .slice(0, MAX_RECENT_TOKENS);
-  } catch {
-    return [];
-  }
+function createRecentTokensStore() {
+  let listeners: Array<() => void> = [];
+  
+  return {
+    subscribe(listener: () => void) {
+      listeners.push(listener);
+      return () => {
+        listeners = listeners.filter(l => l !== listener);
+      };
+    },
+    getSnapshot(): RecentToken[] {
+      if (typeof window === 'undefined') return [];
+      try {
+        const parsed: unknown = JSON.parse(window.localStorage.getItem(RECENT_TOKENS_KEY) ?? "[]");
+        if (!Array.isArray(parsed)) return [];
+        return parsed
+          .filter(
+            (t): t is RecentToken =>
+              !!t && typeof t.address === "string" && typeof t.symbol === "string",
+          )
+          .slice(0, MAX_RECENT_TOKENS);
+      } catch {
+        return [];
+      }
+    },
+    getServerSnapshot(): RecentToken[] {
+      return [];
+    },
+    save(tokens: RecentToken[]) {
+      try {
+        if (tokens.length === 0) window.localStorage.removeItem(RECENT_TOKENS_KEY);
+        else window.localStorage.setItem(RECENT_TOKENS_KEY, JSON.stringify(tokens));
+        listeners.forEach(l => l());
+      } catch {
+        // Storage unavailable
+      }
+    }
+  };
 }
 
-function saveRecentTokens(tokens: RecentToken[]) {
-  try {
-    if (tokens.length === 0) window.localStorage.removeItem(RECENT_TOKENS_KEY);
-    else window.localStorage.setItem(RECENT_TOKENS_KEY, JSON.stringify(tokens));
-  } catch {
-    // Storage unavailable: recents simply won't persist.
-  }
-}
-
-// Module-level cache to prevent redundant RPC calls across mounts
-const tokenMetadataCache: Record<string, TokenMetadata> = {};
+const recentTokensStore = createRecentTokensStore();
 
 interface TokenSelectorProps {
   value: string;
@@ -71,17 +87,22 @@ export function TokenSelector({ value, onChange, label, allowCustom = true }: To
   const [isOpen, setIsOpen] = useState(false);
   const [showCustom, setShowCustom] = useState(false);
   const [customAddress, setCustomAddress] = useState("");
-  const [isValidating, setIsValidating] = useState(false);
-  const [validationError, setValidationError] = useState<string | null>(null);
-  const [customTokenMeta, setCustomTokenMeta] = useState<TokenMetadata | null>(null);
-  const [recentTokens, setRecentTokens] = useState<RecentToken[]>([]);
+  
+  const recentTokens = useSyncExternalStore(
+    recentTokensStore.subscribe,
+    recentTokensStore.getSnapshot,
+    recentTokensStore.getServerSnapshot
+  );
 
-  // Load after mount so server and client markup match.
-  useEffect(() => {
-    setRecentTokens(loadRecentTokens());
-  }, []);
+  const debouncedCustomAddress = useDebouncedValue(customAddress, 600);
+  const isValidCustom = isValidContractAddress(debouncedCustomAddress);
 
-  // Dynamically fetch token metadata via hook for non-predefined or custom tokens
+  const {
+    data: customMeta,
+    isLoading: isCustomLoading,
+    isError: isCustomError,
+  } = useTokenMetadata(isValidCustom ? debouncedCustomAddress : null);
+
   const {
     data: dynamicMeta,
     isLoading: isMetaLoading,
@@ -90,7 +111,6 @@ export function TokenSelector({ value, onChange, label, allowCustom = true }: To
 
   // Selected token label resolution
   const predefinedToken = PREDEFINED_TOKENS.find((t) => t.address === value);
-  const cachedMeta = tokenMetadataCache[value];
 
   const resolvedMeta =
     predefinedToken ||
@@ -101,14 +121,7 @@ export function TokenSelector({ value, onChange, label, allowCustom = true }: To
           address: value,
           decimals: dynamicMeta.decimals,
         }
-      : cachedMeta
-        ? {
-            symbol: cachedMeta.symbol,
-            name: cachedMeta.name || "SAC Token",
-            address: value,
-            decimals: cachedMeta.decimals,
-          }
-        : null);
+      : null);
 
   const isInvalidSAC =
     !!value && !predefinedToken && (isMetaError || (!isMetaLoading && !resolvedMeta));
@@ -118,22 +131,18 @@ export function TokenSelector({ value, onChange, label, allowCustom = true }: To
   const rememberToken = (address: string) => {
     const known =
       PREDEFINED_TOKENS.find((t) => t.address === address)?.symbol ??
-      tokenMetadataCache[address]?.symbol ??
+      dynamicMeta?.symbol ??
       (address === value ? resolvedMeta?.symbol : undefined) ??
       `${address.slice(0, 4)}…${address.slice(-4)}`;
-    setRecentTokens((prev) => {
-      const next = [{ address, symbol: known }, ...prev.filter((t) => t.address !== address)].slice(
-        0,
-        MAX_RECENT_TOKENS,
-      );
-      saveRecentTokens(next);
-      return next;
-    });
+    const next = [{ address, symbol: known }, ...recentTokens.filter((t) => t.address !== address)].slice(
+      0,
+      MAX_RECENT_TOKENS,
+    );
+    recentTokensStore.save(next);
   };
 
   const clearRecentTokens = () => {
-    setRecentTokens([]);
-    saveRecentTokens([]);
+    recentTokensStore.save([]);
   };
 
   const handleSelect = (address: string) => {
@@ -145,60 +154,18 @@ export function TokenSelector({ value, onChange, label, allowCustom = true }: To
   const handleCustomAddressChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const address = e.target.value.trim();
     setCustomAddress(address);
-    setValidationError(null);
-    setCustomTokenMeta(null);
   };
 
-  useEffect(() => {
-    // Basic regex validation for Soroban Contract ID: starts with 'C' and has length 56
-    const isContractId = /^C[A-Z0-9]{55}$/.test(customAddress);
-
-    if (!customAddress) return;
-
-    if (!isContractId) {
-      setValidationError("Invalid contract format. Must start with 'C' and be 56 characters.");
-      return;
-    }
-
-    // Check Cache first
-    if (tokenMetadataCache[customAddress]) {
-      setCustomTokenMeta(tokenMetadataCache[customAddress]);
-      return;
-    }
-
-    // Fetch and validate SAC compliance via simulation
-    const validateSAC = async () => {
-      setIsValidating(true);
-      setValidationError(null);
-      try {
-        const { getTokenMetadata } = await import("@/lib/soroban");
-        const metadata = await getTokenMetadata(customAddress);
-
-        // Caching validated metadata
-        tokenMetadataCache[customAddress] = metadata;
-        setCustomTokenMeta(metadata);
-        toast.success(`Validated SAC compliant token: ${metadata.symbol}`);
-      } catch (err: unknown) {
-        setValidationError(
-          err instanceof Error ? err.message : "Failed to validate SAC interface compliance",
-        );
-      } finally {
-        setIsValidating(false);
-      }
-    };
-
-    const delayDebounceFn = setTimeout(() => {
-      validateSAC();
-    }, 600); // Debounce user typing
-
-    return () => clearTimeout(delayDebounceFn);
-  }, [customAddress]);
+  const validationError = customAddress && !isValidContractAddress(customAddress)
+    ? "Invalid contract address checksum"
+    : isCustomError
+    ? "Failed to validate SAC interface"
+    : null;
 
   const handleAddCustom = () => {
-    if (customTokenMeta && customAddress) {
-      handleSelect(customAddress);
+    if (customMeta && debouncedCustomAddress) {
+      handleSelect(debouncedCustomAddress);
       setCustomAddress("");
-      setCustomTokenMeta(null);
       setShowCustom(false);
     }
   };
@@ -340,7 +307,6 @@ export function TokenSelector({ value, onChange, label, allowCustom = true }: To
                   className="w-full justify-start text-xs text-primary"
                   onClick={() => {
                     setShowCustom(!showCustom);
-                    setValidationError(null);
                   }}
                 >
                   <Plus className="h-3 w-3 mr-1" />
@@ -356,7 +322,7 @@ export function TokenSelector({ value, onChange, label, allowCustom = true }: To
                       className="h-8 text-xs font-mono"
                     />
 
-                    {isValidating && (
+                    {isCustomLoading && (
                       <div className="flex items-center gap-1 text-xs text-muted-foreground">
                         <Loader2 className="h-3 w-3 animate-spin text-primary" />
                         Validating SAC interface compliance...
@@ -370,11 +336,11 @@ export function TokenSelector({ value, onChange, label, allowCustom = true }: To
                       </div>
                     )}
 
-                    {customTokenMeta && (
+                    {customMeta && (
                       <div className="flex items-center justify-between text-xs bg-primary/10 p-1.5 rounded">
                         <span>
-                          Symbol: <strong>{customTokenMeta.symbol}</strong> (Decimals:{" "}
-                          {customTokenMeta.decimals})
+                          Symbol: <strong>{customMeta.symbol}</strong> (Decimals:{" "}
+                          {customMeta.decimals})
                         </span>
                         <Button
                           type="button"
