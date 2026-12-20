@@ -1043,3 +1043,77 @@ describe("WalletConnect balance (shared balance query)", () => {
     ).not.toBeInTheDocument();
   });
 });
+
+describe("WalletConnect network status (screen readers)", () => {
+  function renderWithNetwork(walletNetwork: string | null, isWrongNetwork: boolean) {
+    return render(
+      <WalletContext.Provider
+        value={{
+          address: "GTESTADDRESSABCDEFGHIJKLMNOPQRSTUVWXYZ234567ABCDEFGHIJ",
+          isConnected: true,
+          walletNetwork,
+          isWrongNetwork,
+          connect: vi.fn(),
+          disconnect: vi.fn(),
+          switchNetwork: vi.fn(),
+        }}
+      >
+        <WalletConnect />
+      </WalletContext.Provider>,
+    );
+  }
+
+  it("names the wrong network in the toggle's accessible name", () => {
+    renderWithNetwork("PUBLIC", true);
+
+    expect(screen.getByRole("button", { name: /wrong network: public/i })).toBeInTheDocument();
+  });
+
+  it("names the connected network when it is the expected one", () => {
+    renderWithNetwork("TESTNET", false);
+
+    const toggle = screen.getByRole("button", { name: /connected to testnet/i });
+    expect(toggle).toBeInTheDocument();
+    expect(toggle).not.toHaveAccessibleName(/wrong network/i);
+  });
+
+  it("falls back to an unknown network label when the wallet reports none", () => {
+    renderWithNetwork(null, false);
+
+    expect(
+      screen.getByRole("button", { name: /connected to unknown network/i }),
+    ).toBeInTheDocument();
+  });
+
+  it("hides the decorative dot and icons from assistive technology", () => {
+    renderWithNetwork("TESTNET", false);
+
+    const toggle = screen.getByRole("button", { name: /connected to testnet/i });
+    expect(screen.getByTestId("network-status-dot")).toHaveAttribute("aria-hidden", "true");
+    toggle.querySelectorAll("svg").forEach((svg) => {
+      expect(svg).toHaveAttribute("aria-hidden", "true");
+    });
+  });
+
+  it("marks a wrong network with an icon as well as colour", () => {
+    const { rerender } = renderWithNetwork("PUBLIC", true);
+    expect(screen.getByTestId("wrong-network-icon")).toBeInTheDocument();
+
+    rerender(
+      <WalletContext.Provider
+        value={{
+          address: "GTESTADDRESSABCDEFGHIJKLMNOPQRSTUVWXYZ234567ABCDEFGHIJ",
+          isConnected: true,
+          walletNetwork: "TESTNET",
+          isWrongNetwork: false,
+          connect: vi.fn(),
+          disconnect: vi.fn(),
+          switchNetwork: vi.fn(),
+        }}
+      >
+        <WalletConnect />
+      </WalletContext.Provider>,
+    );
+    expect(screen.queryByTestId("wrong-network-icon")).not.toBeInTheDocument();
+  });
+});

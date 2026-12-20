@@ -4,7 +4,7 @@ import { NATIVE_XLM_CONTRACT_ID } from "@/lib/tokens";
 import { useWallet } from "@/lib/WalletProvider";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
-import { Loader2, Wallet, LogOut, RefreshCw, ChevronDown } from "lucide-react";
+import { Loader2, Wallet, LogOut, RefreshCw, ChevronDown, AlertTriangle } from "lucide-react";
 import { useState, useEffect, useRef, useId, type FocusEvent } from "react";
 import { toast } from "sonner";
 import { useWalletBalance } from "@/hooks/useSoroban";
@@ -61,6 +61,11 @@ function WalletBalance({ address }: { address: string }) {
 
 export function WalletConnect() {
   const { address, isConnected, connect, disconnect, walletNetwork, isWrongNetwork } = useWallet();
+  // Spoken with the toggle so the network state is not conveyed by the dot colour alone.
+  const networkName = walletNetwork || "Unknown network";
+  const networkStatusLabel = isWrongNetwork
+    ? `Wrong network: ${networkName}`
+    : `Connected to ${networkName}`;
   const [isConnecting, setIsConnecting] = useState(false);
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -138,8 +143,12 @@ export function WalletConnect() {
             <Tooltip>
               <TooltipTrigger asChild>
                 <span
+                  aria-hidden="true"
+                  data-testid="network-status-dot"
                   className={`h-2.5 w-2.5 rounded-full ${
-                    isWrongNetwork ? "bg-amber-500" : "bg-green-500"
+                    isWrongNetwork
+                      ? "bg-amber-500 ring-2 ring-amber-500/40 ring-offset-1 ring-offset-background"
+                      : "bg-green-500"
                   }`}
                 />
               </TooltipTrigger>
@@ -148,9 +157,19 @@ export function WalletConnect() {
               </TooltipContent>
             </Tooltip>
           </TooltipProvider>
-          <Wallet className="h-4 w-4 text-primary" />
+          {isWrongNetwork ? (
+            <AlertTriangle
+              aria-hidden="true"
+              data-testid="wrong-network-icon"
+              className="h-4 w-4 text-amber-500"
+            />
+          ) : (
+            <Wallet aria-hidden="true" className="h-4 w-4 text-primary" />
+          )}
           <span className="font-mono text-sm">{formatAddress(address)}</span>
+          <span className="sr-only">{networkStatusLabel}</span>
           <ChevronDown
+            aria-hidden="true"
             className={`h-4 w-4 transition-transform duration-200 ${isDropdownOpen ? "rotate-180" : ""}`}
           />
         </Button>
