@@ -7,6 +7,7 @@ import { Progress } from "@/components/ui/progress";
 interface StickyDonateBarProps {
   onOpen: () => void;
   disabled?: boolean;
+  disabledReason?: string;
   /** Hide the bar entirely (e.g. when the main donate button is visible). */
   hidden?: boolean;
   /** Campaign title snippet shown on the bar. */
@@ -18,6 +19,7 @@ interface StickyDonateBarProps {
 export function StickyDonateBar({
   onOpen,
   disabled,
+  disabledReason,
   hidden,
   title,
   progressPercent,
@@ -38,13 +40,24 @@ export function StickyDonateBar({
             <div className="flex-1 min-w-0">
               <p className="text-xs font-medium truncate text-foreground">{title}</p>
               {progressPercent !== undefined && (
-                <Progress value={progressPercent} className="h-1.5 mt-1" />
+                <Progress
+                  value={progressPercent}
+                  className="h-1.5 mt-1"
+                  aria-label={`Funding progress for ${title}`}
+                />
               )}
             </div>
           )}
-          <Button onClick={onOpen} disabled={disabled} size="sm" className="shrink-0">
-            Donate
-          </Button>
+          <div className="shrink-0">
+            <Button onClick={onOpen} disabled={disabled} size="sm">
+              Donate
+            </Button>
+            {disabled && disabledReason && (
+              <p className="text-[10px] text-muted-foreground mt-1 text-center">
+                {disabledReason}
+              </p>
+            )}
+          </div>
         </div>
       </div>
     </div>

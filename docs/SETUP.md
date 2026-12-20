@@ -159,20 +159,20 @@ The project uses `npm` for the frontend and `cargo` for the smart contracts.
 
 The frontend relies on specific environment variables to connect to the contract and network.
 
-1. Create the base `.env` file:
+1. If using Docker or local services, create the root `.env` file:
    ```bash
    cp .env.example .env
    ```
+   The root `.env.example` contains Docker and local service settings.
 2. Create the frontend `.env.local` file:
    ```bash
-   cp .env.example frontend/.env.local
+   cp frontend/.env.example frontend/.env.local
    ```
-3. Append the testnet contract address to your local frontend config:
-   ```bash
-   echo "NEXT_PUBLIC_CONTRACT_ADDRESS=CB6HVHRQYILGNKW7RBB66BC6TDBIEWADOA2YUUV4I22RXRLA6DY6OAKT" >> frontend/.env.local
-   ```
+   The frontend example provides the testnet contract ID, Soroban RPC URL, and
+   network passphrase.
 
-*Note: Never commit your actual `.env` files. The `.env.example` file contains safe, public placeholders or testnet values.*
+*Note: Never commit your actual `.env` files. The example files contain safe,
+public placeholders or testnet values.*
 
 ## 10. Testnet Setup
 

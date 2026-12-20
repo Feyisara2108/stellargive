@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { ProjectUpdates } from "./ProjectUpdates";
 
 vi.mock("@/hooks/useSoroban", async () =>
@@ -30,6 +30,7 @@ vi.mock("sonner", () => ({
 
 import { useGetUpdates, useCampaign, useAddUpdate } from "@/hooks/useSoroban";
 import { useWallet } from "@/lib/WalletProvider";
+import { toast } from "sonner";
 
 const CAMPAIGN_ID = 1n;
 const CREATOR = "GA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVSGZ";
@@ -45,8 +46,12 @@ function makeUpdate(content: string, secondsAgo: number) {
   };
 }
 
-function mockUpdates(data: ReturnType<typeof makeUpdate>[] | undefined, isLoading = false) {
-  vi.mocked(useGetUpdates).mockReturnValue({ data, isLoading } as any);
+function mockUpdates(
+  data: ReturnType<typeof makeUpdate>[] | undefined,
+  isLoading = false,
+  extra: { isError?: boolean; refetch?: () => unknown } = {},
+) {
+  vi.mocked(useGetUpdates).mockReturnValue({ data, isLoading, ...extra } as any);
 }
 
 beforeEach(() => {
@@ -69,16 +74,29 @@ afterEach(() => {
 });
 
 describe("ProjectUpdates — loading state", () => {
-  it("shows a loading message while updates are loading", () => {
+  it("shows a busy skeleton with an accessible label while updates are loading", () => {
     mockUpdates(undefined, true);
     render(<ProjectUpdates campaignId={CAMPAIGN_ID} />);
-    expect(screen.getByText(/Loading updates/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Loading updates/i)).toHaveAttribute("aria-busy", "true");
   });
 
   it("does not show the empty-state message while loading", () => {
     mockUpdates(undefined, true);
     render(<ProjectUpdates campaignId={CAMPAIGN_ID} />);
     expect(screen.queryByText(/No updates yet/i)).not.toBeInTheDocument();
+  });
+});
+
+describe("ProjectUpdates — error state", () => {
+  it("shows an error with a Retry button instead of the empty state", () => {
+    const refetch = vi.fn();
+    mockUpdates(undefined, false, { isError: true, refetch });
+    render(<ProjectUpdates campaignId={CAMPAIGN_ID} />);
+
+    expect(screen.queryByText(/No updates yet/i)).not.toBeInTheDocument();
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Retry/i }));
+    expect(refetch).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -108,6 +126,8 @@ describe("ProjectUpdates — populated state", () => {
     render(<ProjectUpdates campaignId={CAMPAIGN_ID} />);
     expect(screen.getByText("We hit our first milestone!")).toBeInTheDocument();
     expect(screen.getByText(/2 hours ago/i)).toBeInTheDocument();
+    expect(screen.getByText(/2 hours ago/i).tagName).toBe("TIME");
+    expect(screen.getByText(/2 hours ago/i)).toHaveAttribute("datetime");
   });
 
   it("renders a timestamp for an update several days old", () => {
@@ -156,6 +176,50 @@ describe("ProjectUpdates — posting", () => {
 
     expect(screen.getByText("Fresh update", { selector: "p" })).toBeInTheDocument();
     expect(mutateAsync).toHaveBeenCalledWith({ campaignId: CAMPAIGN_ID, content: "Fresh update" });
+  });
+
+  it("renders a pending update exactly once", async () => {
+    mockUpdates([makeUpdate("Existing update", 60)], false);
+    vi.mocked(useWallet).mockReturnValue({ address: CREATOR } as any);
+    const mutateAsync = vi.fn().mockReturnValue(new Promise(() => {}));
+    vi.mocked(useAddUpdate).mockReturnValue({ mutateAsync, isPending: true } as any);
+
+    render(<ProjectUpdates campaignId={CAMPAIGN_ID} />);
+    fireEvent.click(screen.getByRole("button", { name: /Post Update/i }));
+    fireEvent.change(screen.getByPlaceholderText(/Tell your backers/i), {
+      target: { value: "Fresh update" },
+    });
+    const submitButton = screen
+      .getAllByRole("button", { name: /Post Update/i })
+      .find((button) => button.getAttribute("type") === "submit");
+    await act(async () => {
+      fireEvent.click(submitButton!);
+    });
+
+    expect(screen.getAllByText("Fresh update", { selector: "p" })).toHaveLength(1);
+  });
+
+  it("shows the failure inline without raising a second toast", async () => {
+    mockUpdates([], false);
+    vi.mocked(useWallet).mockReturnValue({ address: CREATOR } as any);
+    const mutateAsync = vi.fn().mockRejectedValue(new Error("Transaction rejected"));
+    vi.mocked(useAddUpdate).mockReturnValue({ mutateAsync, isPending: false } as any);
+
+    render(<ProjectUpdates campaignId={CAMPAIGN_ID} />);
+    fireEvent.click(screen.getByRole("button", { name: /Post Update/i }));
+    fireEvent.change(screen.getByPlaceholderText(/Tell your backers/i), {
+      target: { value: "Doomed update" },
+    });
+    const submitButton = screen
+      .getAllByRole("button", { name: /Post Update/i })
+      .find((button) => button.getAttribute("type") === "submit");
+    await act(async () => {
+      fireEvent.click(submitButton!);
+    });
+
+    expect(screen.getByText("Transaction rejected")).toBeInTheDocument();
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(screen.queryByText("Doomed update", { selector: "p" })).not.toBeInTheDocument();
   });
 });
 

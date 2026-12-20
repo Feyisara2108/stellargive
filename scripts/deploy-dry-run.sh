@@ -50,6 +50,8 @@ if [ ! -f "$WASM_FILE" ]; then
     exit 1
 fi
 
+# grep -q exits early in this informational help probe; this is intentionally best-effort.
+# shellcheck disable=SC2337
 if ! "$CLI" contract deploy --help 2>&1 | grep -q -- '--dry-run'; then
     echo "Error: the installed $CLI CLI does not support 'contract deploy --dry-run'." >&2
     echo "Refusing to deploy without a dry run. Update the CLI or deploy manually after review." >&2

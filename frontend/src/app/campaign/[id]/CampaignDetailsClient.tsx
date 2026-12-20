@@ -530,6 +530,13 @@ export function CampaignDetailsClient({
             setDonateOpen(true);
           }}
           disabled={!address || isWrongNetwork}
+          disabledReason={
+            !address
+              ? "Connect your wallet to donate"
+              : isWrongNetwork
+                ? "Switch to the correct network"
+                : undefined
+          }
           hidden={headerVisible}
           title={campaign.title}
           progressPercent={progressPercent}

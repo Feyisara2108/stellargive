@@ -57,6 +57,11 @@ const navigationItems: CommandItem[] = [
   },
 ];
 
+const LISTBOX_ID = "command-palette-listbox";
+const optionId = (id: string) => `command-palette-option-${id}`;
+const groupLabelId = (label: string) =>
+  `command-palette-group-${label.toLowerCase().replace(/\s+/g, "-")}`;
+
 /** Window event that opens the app-level palette mounted in Providers. */
 export const OPEN_COMMAND_PALETTE_EVENT = "stellargive:open-command-palette";
 
@@ -199,6 +204,11 @@ export function CommandPalette({ open: openProp, onOpenChange }: CommandPaletteP
 
   useEffect(() => {
     const el = listRef.current?.children[activeIndex];
+    setActiveIndex(0);
+  }, [filteredItems.length]);
+
+  useEffect(() => {
+    const el = listRef.current?.querySelector(`[data-index="${activeIndex}"]`);
     if (el instanceof HTMLElement) {
       el.scrollIntoView({ block: "nearest" });
     }
@@ -246,6 +256,13 @@ export function CommandPalette({ open: openProp, onOpenChange }: CommandPaletteP
             className="border-0 focus-visible:ring-0 focus-visible:ring-offset-0 h-12"
             autoFocus
             aria-label="Search commands"
+            role="combobox"
+            aria-autocomplete="list"
+            aria-expanded={filteredItems.length > 0}
+            aria-controls={filteredItems.length > 0 ? LISTBOX_ID : undefined}
+            aria-activedescendant={
+              filteredItems[activeIndex] ? optionId(filteredItems[activeIndex].id) : undefined
+            }
           />
           <kbd className="ml-auto pointer-events-none inline-flex h-5 select-none items-center gap-1 rounded border bg-muted px-1.5 font-mono text-[10px] font-medium text-muted-foreground opacity-100">
             <span className="text-xs">ESC</span>
@@ -262,10 +279,18 @@ export function CommandPalette({ open: openProp, onOpenChange }: CommandPaletteP
               <p className="text-xs text-muted-foreground">Try a different search term.</p>
             </div>
           ) : (
-            <div ref={listRef} role="listbox" aria-label="Command options">
+            <div ref={listRef} id={LISTBOX_ID} role="listbox" aria-label="Command options">
               {sections.map((section) => (
-                <div key={section.label} className="mb-2">
-                  <p className="px-3 py-1.5 text-xs font-medium text-muted-foreground uppercase tracking-wider">
+                <div
+                  key={section.label}
+                  role="group"
+                  aria-labelledby={groupLabelId(section.label)}
+                  className="mb-2"
+                >
+                  <p
+                    id={groupLabelId(section.label)}
+                    className="px-3 py-1.5 text-xs font-medium text-muted-foreground uppercase tracking-wider"
+                  >
                     {section.label}
                   </p>
                   {section.items.map((item) => {
@@ -273,7 +298,9 @@ export function CommandPalette({ open: openProp, onOpenChange }: CommandPaletteP
                     return (
                       <button
                         key={item.id}
+                        id={optionId(item.id)}
                         role="option"
+                        tabIndex={-1}
                         aria-selected={index === activeIndex}
                         data-index={index}
                         onClick={() => handleSelect(item)}

@@ -128,7 +128,7 @@ function LeaderboardContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const { address } = useWallet();
-  const { data: history, isLoading, isError } = useEventHistory();
+  const { data: history, isLoading, isError, refetch } = useEventHistory();
   const events = history?.events;
 
   const timeRange = parseTimeRange(searchParams.get("range"));
@@ -235,9 +235,9 @@ function LeaderboardContent() {
         </div>
 
         {/* Time Range Filter */}
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <span className="text-sm text-muted-foreground">Time range:</span>
-          <div className="flex gap-1">
+          <div className="flex gap-1" role="group" aria-label="Time range">
             {(
               [
                 { value: "all", label: "All Time" },
@@ -258,7 +258,7 @@ function LeaderboardContent() {
           </div>
           {tokenIds.length > 1 && (
             <>
-              <span className="ml-2 text-sm text-muted-foreground">Token:</span>
+              <span className="text-sm text-muted-foreground">Token:</span>
               <div className="flex gap-1" role="group" aria-label="Rank by token">
                 {tokenIds.map((token) => (
                   <Button
@@ -296,7 +296,24 @@ function LeaderboardContent() {
             ))}
           </div>
         ) : isError && donors.length === 0 ? (
-          <div className="text-center py-20 text-red-500">Unable to load on-chain events.</div>
+          <div
+            role="alert"
+            className="flex flex-col items-center justify-center gap-4 rounded-lg border border-destructive/30 bg-destructive/5 px-6 py-16 text-center"
+          >
+            <div className="rounded-full bg-destructive/10 p-3">
+              <Trophy className="h-6 w-6 text-destructive" aria-hidden="true" />
+            </div>
+            <div className="space-y-1">
+              <h2 className="text-xl font-semibold">Unable to load on-chain events</h2>
+              <p className="text-sm text-muted-foreground max-w-sm">
+                We couldn&apos;t reach the Stellar network. Check your connection and try again.
+              </p>
+            </div>
+            <Button onClick={() => refetch()}>
+              <Download className="mr-2 h-4 w-4" aria-hidden="true" />
+              Retry
+            </Button>
+          </div>
         ) : donors.length === 0 ? (
           <div className="flex flex-col items-center gap-4 py-20 text-center">
             <div>

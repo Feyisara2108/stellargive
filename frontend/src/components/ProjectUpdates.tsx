@@ -5,13 +5,12 @@ import { useGetUpdates, useAddUpdate, useCampaign } from "@/hooks/useSoroban";
 import { useWallet } from "@/lib/WalletProvider";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { ScrollText, Plus } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { useQueryClient } from "@tanstack/react-query";
 import { PostUpdateForm } from "./PostUpdateForm";
-import { notify } from "@/lib/toast";
 import { renderMarkdown } from "@/lib/sanitize";
-import type { CampaignUpdate } from "@/lib/soroban";
 
 type OptimisticUpdate = {
   id: string;
@@ -21,7 +20,7 @@ type OptimisticUpdate = {
 };
 
 export function ProjectUpdates({ campaignId }: { campaignId: bigint }) {
-  const { data: updates, isLoading } = useGetUpdates(campaignId);
+  const { data: updates, isLoading, isError, refetch } = useGetUpdates(campaignId);
   const { data: campaign } = useCampaign(campaignId);
   const { address } = useWallet();
   const addUpdate = useAddUpdate();
@@ -47,40 +46,19 @@ export function ProjectUpdates({ campaignId }: { campaignId: bigint }) {
       isOptimistic: true,
     };
 
-    // Prepend optimistically to local state and query cache immediately.
+    // The optimistic entry lives in local state only; the query cache holds
+    // confirmed updates, so the pending update is rendered exactly once.
     setOptimisticUpdates((prev) => [optimisticUpdate, ...prev]);
-    queryClient.setQueryData<CampaignUpdate[]>(["updates", campaignId.toString()], (old = []) => [
-      optimisticUpdate,
-      ...old,
-    ]);
-
-    // Close the form right away — the update is already visible in the timeline.
-    setShowForm(false);
 
     try {
       await addUpdate.mutateAsync({ campaignId, content: trimmedContent });
       // Reconcile: replace optimistic entry with the confirmed on-chain data.
       await queryClient.invalidateQueries({ queryKey: ["updates", campaignId.toString()] });
       setOptimisticUpdates((prev) => prev.filter((u) => u.id !== optimisticUpdate.id));
-      notify.success("Update posted successfully");
     } catch (error: unknown) {
-      // Rollback: remove optimistic entry from both local state and query cache.
+      // Rollback. `useAddUpdate` already toasts the error and the form shows it
+      // inline, so no second toast is raised here.
       setOptimisticUpdates((prev) => prev.filter((u) => u.id !== optimisticUpdate.id));
-      queryClient.setQueryData<CampaignUpdate[]>(["updates", campaignId.toString()], (old = []) =>
-        old.filter((u) => {
-          if (typeof u?.id === "string" && u.id) {
-            return u.id !== optimisticUpdate.id;
-          }
-          return true;
-        }),
-      );
-      const message =
-        error instanceof Error
-          ? error.message
-          : typeof error === "object" && error !== null && "message" in error
-            ? String((error as { message: unknown }).message)
-            : "Unable to post update. Please try again.";
-      notify.error(message);
       throw error;
     }
   };
@@ -120,15 +98,30 @@ export function ProjectUpdates({ campaignId }: { campaignId: bigint }) {
           />
         )}
 
-        {isLoading && <p className="text-sm text-muted-foreground">Loading updates…</p>}
+        {isLoading && (
+          <div className="space-y-3" aria-busy="true" aria-label="Loading updates">
+            {Array.from({ length: 3 }).map((_, i) => (
+              <Skeleton key={i} className="h-12 w-full" />
+            ))}
+          </div>
+        )}
 
-        {!isLoading && sorted.length === 0 && (
+        {!isLoading && isError && (
+          <div role="alert" className="flex flex-col items-center gap-2 py-4 text-center">
+            <p className="text-sm text-muted-foreground">Couldn&apos;t load project updates.</p>
+            <Button size="sm" variant="outline" onClick={() => void refetch()}>
+              Retry
+            </Button>
+          </div>
+        )}
+
+        {!isLoading && !isError && sorted.length === 0 && (
           <p className="text-sm text-muted-foreground text-center py-4">No updates yet.</p>
         )}
 
-        {sorted.map((update, i) => (
+        {sorted.map((update) => (
           <div
-            key={update.id ?? `${update.content}-${i}`}
+            key={update.id ?? `${update.timestamp}-${update.content}`}
             className="space-y-1 pb-4 border-b last:border-0 last:pb-0"
           >
             <div
@@ -136,7 +129,11 @@ export function ProjectUpdates({ campaignId }: { campaignId: bigint }) {
               dangerouslySetInnerHTML={{ __html: renderMarkdown(update.content) }}
             />
             <p className="text-xs text-muted-foreground">
-              {formatDistanceToNow(new Date(Number(update.timestamp) * 1000), { addSuffix: true })}
+              <time dateTime={new Date(Number(update.timestamp) * 1000).toISOString()}>
+                {formatDistanceToNow(new Date(Number(update.timestamp) * 1000), {
+                  addSuffix: true,
+                })}
+              </time>
             </p>
           </div>
         ))}

@@ -35,14 +35,23 @@ stellar network add --global testnet \
 ## 2. Prepare Environment
 
 ```bash
-cp .env.example .env
-cp .env.example frontend/.env.local
+cp frontend/.env.example frontend/.env.local
 ```
 
-Set:
+The frontend example provides testnet values for these frontend variables:
+
 - `NEXT_PUBLIC_SOROBAN_RPC_URL`
 - `NEXT_PUBLIC_NETWORK_PASSPHRASE`
-- `NEXT_PUBLIC_CONTRACT_ADDRESS` (use current deployed ID or fill after deploy)
+- `NEXT_PUBLIC_CONTRACT_ID`
+
+Export the configured ID for the CLI commands below:
+
+```bash
+export NEXT_PUBLIC_CONTRACT_ID="$(sed -n 's/^NEXT_PUBLIC_CONTRACT_ID=//p' frontend/.env.local)"
+```
+
+After deployment, the deploy script updates `frontend/.env.local`; run the
+export command again to use the new ID in this shell.
 
 ## 3. Fund a Testnet Identity
 
@@ -55,21 +64,24 @@ This creates/uses the alias and funds it through Friendbot.
 ## 4. Deploy Contract to Testnet
 
 ```bash
-./scripts/deploy-contract.sh --network testnet --source copilot-deployer
+./scripts/deploy-contract.sh --network testnet --source copilot-deployer --admin copilot-deployer
 ```
 
 Script actions:
 1. Skips the deploy if `scripts/deployments.json` already has an entry for the network (pass `--force` to redeploy)
-2. Builds the release Wasm (`wasm32v1-none`) only if the Wasm file is missing
+2. Uses the optimized `stellar_give.optimized.wasm`, running `scripts/build-contract.sh` if it is missing; `--wasm <path>` overrides the artifact
 3. Computes the Wasm SHA-256 hash
 4. Deploys via `stellar contract deploy`
-5. Writes the contract ID, Wasm hash and timestamp to `scripts/deployments.json`, and logs to `scripts/deployments.log`
-6. Writes the contract ID to `frontend/.env.local` (restoring the previous file if the deploy fails)
-7. Prints a summary (network, contract ID, Wasm hash, record path) and an example `stellar contract invoke` command; it does **not** print an explorer link and does **not** initialize the contract
+5. With `--admin`, resolves the alias/address and initializes the contract from the source account; initialization failure triggers the script rollback trap
+6. Writes the contract ID, Wasm hash, timestamp and admin address to `scripts/deployments.json`, and logs to `scripts/deployments.log`
+7. Writes the contract ID to `frontend/.env.local` (restoring the previous file if the deploy fails)
+8. Prints a summary (network, contract ID, WASM hash, record path) and an example `stellar contract invoke` command
+
+Without `--admin`, the script deploys successfully but prints a warning that the contract is uninitialized and shows the command needed to initialize it.
 
 ## 4a. Initialize the contract
 
-Run this immediately after the deploy, before sharing the contract ID or pointing the frontend at it:
+The `--admin` option above runs this initialization immediately after deployment. If you deploy without `--admin`, run this manually before sharing the contract ID or pointing the frontend at it:
 
 ```bash
 stellar contract invoke \
@@ -84,8 +96,8 @@ stellar contract invoke \
 ## 5. Verify Deployment
 
 ```bash
-stellar contract info interface --contract-id "$NEXT_PUBLIC_CONTRACT_ADDRESS" --network testnet
-stellar contract invoke --id "$NEXT_PUBLIC_CONTRACT_ADDRESS" --source-account copilot-deployer --network testnet -- get_owner
+stellar contract info interface --contract-id "$NEXT_PUBLIC_CONTRACT_ID" --network testnet
+stellar contract invoke --id "$NEXT_PUBLIC_CONTRACT_ID" --source-account copilot-deployer --network testnet -- get_owner
 ```
 
 Example with the current live contract:
@@ -108,7 +120,13 @@ Also validate:
 ## 6. Sync ABI to Frontend
 
 ```bash
-./scripts/sync-abi.sh --contract-id "$NEXT_PUBLIC_CONTRACT_ADDRESS" --network testnet
+./scripts/sync-abi.sh --contract-id "$NEXT_PUBLIC_CONTRACT_ID" --network testnet
+```
+
+To generate ABI artifacts from a local build instead:
+
+```bash
+./scripts/sync-abi.sh --wasm contracts/stellar-give/target/wasm32v1-none/release/stellar_give.wasm
 ```
 
 Outputs:

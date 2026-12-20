@@ -11,8 +11,11 @@
 
 mod helpers;
 
-use helpers::{create_default_campaign, register_and_setup, set_timestamp, single_ben};
-use soroban_sdk::{symbol_short, String};
+use helpers::{
+    create_default_campaign, expected_platform_fee, register_and_setup, set_timestamp, single_ben,
+};
+use soroban_sdk::testutils::Address as _;
+use soroban_sdk::{symbol_short, Address, String};
 use stellar_give::{CampaignStatus, ContractError};
 
 // ── refund: status guards ──────────────────────────────────────────────────
@@ -294,6 +297,97 @@ fn test_refund_clears_raised_amount() {
         c_after.raised_amount, 0,
         "raised_amount must be zeroed after refund"
     );
+}
+
+#[test]
+fn test_refund_then_claim_settles_remaining_contributions() {
+    let (env, client, creator, beneficiary, donor1, admin, token_client, token_admin) =
+        register_and_setup();
+    let donor2 = Address::generate(&env);
+    let donor3 = Address::generate(&env);
+    token_admin.mint(&donor2, &1_000_000_000);
+    token_admin.mint(&donor3, &1_000_000_000);
+
+    set_timestamp(&env, 1_000);
+    let campaign_id = create_default_campaign(
+        &env,
+        &client,
+        &creator,
+        &beneficiary,
+        &token_client.address,
+        2_000,
+    );
+    let contributions = [2_000_000_i128, 3_000_000, 4_000_000];
+    client.donate(&donor1, &campaign_id, &contributions[0], &false, &None);
+    client.donate(&donor2, &campaign_id, &contributions[1], &false, &None);
+    client.donate(&donor3, &campaign_id, &contributions[2], &false, &None);
+    set_timestamp(&env, 3_000);
+
+    client.refund(&campaign_id, &donor1);
+    let claim_amount = contributions[1] + contributions[2];
+    let beneficiary_before = token_client.balance(&beneficiary);
+    let admin_before = token_client.balance(&admin);
+
+    assert_eq!(client.claim_funds(&beneficiary, &campaign_id), claim_amount);
+    assert_eq!(token_client.balance(&client.address), 0);
+
+    let fee = token_client.balance(&admin) - admin_before;
+    let payout = token_client.balance(&beneficiary) - beneficiary_before;
+    assert_eq!(fee, expected_platform_fee(claim_amount));
+    assert_eq!(fee + payout, claim_amount);
+
+    assert_eq!(
+        client.try_refund(&campaign_id, &donor2),
+        Err(Ok(ContractError::RefundNotAllowed))
+    );
+    assert_eq!(
+        client.try_refund(&campaign_id, &donor3),
+        Err(Ok(ContractError::RefundNotAllowed))
+    );
+}
+
+#[test]
+fn test_claim_then_refund_attempts_reject_all_donors() {
+    let (env, client, creator, beneficiary, donor1, admin, token_client, token_admin) =
+        register_and_setup();
+    let donor2 = Address::generate(&env);
+    let donor3 = Address::generate(&env);
+    token_admin.mint(&donor2, &1_000_000_000);
+    token_admin.mint(&donor3, &1_000_000_000);
+
+    set_timestamp(&env, 1_000);
+    let campaign_id = create_default_campaign(
+        &env,
+        &client,
+        &creator,
+        &beneficiary,
+        &token_client.address,
+        2_000,
+    );
+    let contributions = [2_000_000_i128, 3_000_000, 4_000_000];
+    client.donate(&donor1, &campaign_id, &contributions[0], &false, &None);
+    client.donate(&donor2, &campaign_id, &contributions[1], &false, &None);
+    client.donate(&donor3, &campaign_id, &contributions[2], &false, &None);
+    set_timestamp(&env, 3_000);
+
+    let claim_amount = contributions.iter().sum();
+    let beneficiary_before = token_client.balance(&beneficiary);
+    let admin_before = token_client.balance(&admin);
+
+    assert_eq!(client.claim_funds(&beneficiary, &campaign_id), claim_amount);
+    assert_eq!(token_client.balance(&client.address), 0);
+
+    let fee = token_client.balance(&admin) - admin_before;
+    let payout = token_client.balance(&beneficiary) - beneficiary_before;
+    assert_eq!(fee, expected_platform_fee(claim_amount));
+    assert_eq!(fee + payout, claim_amount);
+
+    for donor in [&donor1, &donor2, &donor3] {
+        assert_eq!(
+            client.try_refund(&campaign_id, donor),
+            Err(Ok(ContractError::RefundNotAllowed))
+        );
+    }
 }
 
 #[test]
