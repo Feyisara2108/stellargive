@@ -253,3 +253,233 @@ describe("ProfilePage - landmark structure", () => {
     expect(screen.queryAllByRole("main")).toHaveLength(0);
   });
 });
+
+describe("ProfilePage - summary and error states", () => {
+  const campaign = (overrides: Record<string, unknown>) => ({
+    id: 1n,
+    creator: TEST_ADDRESS,
+    beneficiary: TEST_ADDRESS,
+    beneficiaries: [{ address: TEST_ADDRESS, share: 10000 }],
+    title: "Campaign",
+    description: "desc",
+    category: "relief",
+    target_amount: 100_000_000n,
+    raised_amount: 0n,
+    deadline: 9999999999n,
+    accepted_token: NATIVE_XLM_CONTRACT_ID,
+    status: "Active",
+    ...overrides,
+  });
+
+  const donationEvent = (overrides: Record<string, unknown>) => ({
+    id: `evt-${String(overrides.campaign_id ?? "x")}-${String(overrides.donor ?? "d")}`,
+    topic: "received",
+    data: {
+      campaign_id: 1n,
+      donor: TEST_ADDRESS,
+      amount: 10_000_000n,
+      total_raised: 10_000_000n,
+      accepted_token: NATIVE_XLM_CONTRACT_ID,
+      comment: null,
+      ...overrides,
+    },
+  });
+
+  it("computes summary values from created campaigns and only the connected wallet's valid donations", () => {
+    const created = [
+      campaign({ id: 1n, title: "Created Active", status: "Active", raised_amount: 100_000_000n }),
+      campaign({ id: 2n, title: "Created Funded", status: "Funded", raised_amount: 50_000_000n }),
+      campaign({
+        id: 3n,
+        title: "Created Cancelled",
+        status: "Cancelled",
+        raised_amount: 25_000_000n,
+      }),
+    ];
+    const supportedCampaign = campaign({
+      id: 9n,
+      title: "Supported Campaign",
+      creator: "G" + "C".repeat(55),
+      status: "Active",
+    });
+    const otherDonor = "G" + "D".repeat(55);
+
+    vi.mocked(useCampaignsByCreator).mockReturnValue({
+      data: created,
+      isLoading: false,
+      isError: false,
+      refetch: vi.fn(),
+    } as any);
+    vi.mocked(useRecentCampaigns).mockReturnValue({
+      data: [...created, supportedCampaign],
+      isLoading: false,
+      isError: false,
+      refetch: vi.fn(),
+    } as any);
+    vi.mocked(useEvents).mockReturnValue({
+      data: [
+        donationEvent({ campaign_id: 9n, donor: TEST_ADDRESS, amount: 15_000_000n }),
+        donationEvent({ campaign_id: 1n, donor: TEST_ADDRESS, amount: 5_000_000n }),
+        // other address - excluded from totals and supported list
+        donationEvent({ campaign_id: 77n, donor: otherDonor, amount: 999_000_000n }),
+        // malformed / unusable - excluded
+        { id: "bad-1", topic: "received", data: { donor: TEST_ADDRESS, amount: "oops" } },
+        { id: "bad-2", topic: "received", data: { campaign_id: 1n, donor: TEST_ADDRESS } },
+        { id: "bad-3", topic: "created", data: { id: 1n } },
+        null,
+      ],
+      isLoading: false,
+      isError: false,
+      refetch: vi.fn(),
+    } as any);
+
+    render(<ProfilePage />);
+
+    expect(screen.getByText("17.5 XLM")).toBeInTheDocument(); // total raised 175_000_000 stroops
+    expect(screen.getByText("2 XLM")).toBeInTheDocument(); // total donated 20_000_000 stroops
+    expect(screen.getByText("1")).toBeInTheDocument(); // active campaigns count
+
+    // Supported list only includes campaign 9 (donated by connected wallet), not 77.
+    expect(screen.getByText("Supported Campaign")).toBeInTheDocument();
+    expect(screen.queryByText("Campaign #77")).not.toBeInTheDocument();
+
+    // Donation history excludes other donors from the list; unusable amounts render placeholders.
+    fireEvent.click(screen.getByRole("tab", { name: /My Donations/i }));
+    expect(screen.getByText("1.5 XLM Donated")).toBeInTheDocument();
+    expect(screen.getByText("0.5 XLM Donated")).toBeInTheDocument();
+    expect(screen.getAllByText("— Donated")).toHaveLength(2);
+    expect(screen.queryByText("99.9 XLM Donated")).not.toBeInTheDocument();
+  });
+
+  it("shows skeleton while both campaigns and events are loading", () => {
+    vi.mocked(useCampaignsByCreator).mockReturnValue({
+      data: undefined,
+      isLoading: true,
+      isError: false,
+      refetch: vi.fn(),
+    } as any);
+    vi.mocked(useRecentCampaigns).mockReturnValue({
+      data: undefined,
+      isLoading: true,
+      isError: false,
+      refetch: vi.fn(),
+    } as any);
+    vi.mocked(useEvents).mockReturnValue({
+      data: undefined,
+      isLoading: true,
+      isError: false,
+      refetch: vi.fn(),
+    } as any);
+
+    const { container } = render(<ProfilePage />);
+
+    expect(container.querySelectorAll(".animate-pulse").length).toBeGreaterThan(0);
+    expect(screen.queryByText("Failed to load data")).not.toBeInTheDocument();
+    expect(screen.queryByText("Total Raised (created)")).not.toBeInTheDocument();
+  });
+
+  it("shows combined error and retries all three refetch functions when both campaigns and events fail", () => {
+    const refetchCreated = vi.fn();
+    const refetchRecent = vi.fn();
+    const refetchEvents = vi.fn();
+    vi.mocked(useCampaignsByCreator).mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isError: true,
+      refetch: refetchCreated,
+    } as any);
+    vi.mocked(useRecentCampaigns).mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isError: false,
+      refetch: refetchRecent,
+    } as any);
+    vi.mocked(useEvents).mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isError: true,
+      refetch: refetchEvents,
+    } as any);
+
+    render(<ProfilePage />);
+
+    expect(screen.getByText("Failed to load data")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+
+    expect(refetchCreated).toHaveBeenCalledTimes(1);
+    expect(refetchRecent).toHaveBeenCalledTimes(1);
+    expect(refetchEvents).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows campaigns-only error banner and retries only campaign refetches", () => {
+    const refetchCreated = vi.fn();
+    const refetchRecent = vi.fn();
+    const refetchEvents = vi.fn();
+    vi.mocked(useCampaignsByCreator).mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isError: true,
+      refetch: refetchCreated,
+    } as any);
+    vi.mocked(useRecentCampaigns).mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isError: false,
+      refetch: refetchRecent,
+    } as any);
+    vi.mocked(useEvents).mockReturnValue({
+      data: [],
+      isLoading: false,
+      isError: false,
+      refetch: refetchEvents,
+    } as any);
+
+    render(<ProfilePage />);
+
+    expect(screen.getByText("Failed to load campaigns")).toBeInTheDocument();
+    expect(screen.queryByText("Failed to load donation history")).not.toBeInTheDocument();
+    expect(screen.queryByText("Failed to load data")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry Campaigns" }));
+
+    expect(refetchCreated).toHaveBeenCalledTimes(1);
+    expect(refetchRecent).toHaveBeenCalledTimes(1);
+    expect(refetchEvents).not.toHaveBeenCalled();
+  });
+
+  it("shows events-only error banner and retries only events refetch", () => {
+    const refetchCreated = vi.fn();
+    const refetchRecent = vi.fn();
+    const refetchEvents = vi.fn();
+    vi.mocked(useCampaignsByCreator).mockReturnValue({
+      data: [],
+      isLoading: false,
+      isError: false,
+      refetch: refetchCreated,
+    } as any);
+    vi.mocked(useRecentCampaigns).mockReturnValue({
+      data: [],
+      isLoading: false,
+      isError: false,
+      refetch: refetchRecent,
+    } as any);
+    vi.mocked(useEvents).mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isError: true,
+      refetch: refetchEvents,
+    } as any);
+
+    render(<ProfilePage />);
+
+    expect(screen.getByText("Failed to load donation history")).toBeInTheDocument();
+    expect(screen.queryByText("Failed to load campaigns")).not.toBeInTheDocument();
+    expect(screen.queryByText("Failed to load data")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry Donations" }));
+
+    expect(refetchEvents).toHaveBeenCalledTimes(1);
+    expect(refetchCreated).not.toHaveBeenCalled();
+    expect(refetchRecent).not.toHaveBeenCalled();
+  });
+});
