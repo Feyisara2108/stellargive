@@ -39,32 +39,21 @@ const easeOutCubic = (progress: number) => 1 - (1 - progress) ** 3;
  * changes after the count (a Retry refetch, say) lands straight on screen.
  */
 function useCountUpOnView(value: number, animate: boolean) {
-  const cardRef = useRef<HTMLDivElement>(null);
+  // Callback ref backed by state so render never reads a ref object.
+  const [card, cardRef] = useState<HTMLDivElement | null>(null);
   const frameRef = useRef<number | null>(null);
   const countingRef = useRef(false);
-  const [display, setDisplay] = useState(value);
+  // The in-flight count-up frame, tagged with the total it belongs to; a new
+  // total (or reduced motion) is shown as-is instead of being re-animated.
+  const [frame, setFrame] = useState<{ target: number; value: number } | null>(null);
+  const display = animate && frame !== null && frame.target === value ? frame.value : value;
 
   const stop = () => {
     if (frameRef.current !== null) cancelAnimationFrame(frameRef.current);
     frameRef.current = null;
   };
 
-  // Reduced motion renders the final value immediately, and a preference change
-  // mid-count snaps the remaining frames to it.
   useEffect(() => {
-    if (animate) return;
-    stop();
-    setDisplay(value);
-  }, [animate, value]);
-
-  // A new total is never re-animated — only the first view counts up.
-  useEffect(() => {
-    stop();
-    setDisplay(value);
-  }, [value]);
-
-  useEffect(() => {
-    const card = cardRef.current;
     if (!animate || countingRef.current || !card) return;
 
     const observer = new IntersectionObserver(
@@ -80,12 +69,12 @@ function useCountUpOnView(value: number, animate: boolean) {
         const tick = (now: number) => {
           startedAt ??= now;
           const progress = Math.min(1, (now - startedAt) / COUNT_UP_MS);
-          setDisplay(value * easeOutCubic(progress));
+          setFrame({ target: value, value: value * easeOutCubic(progress) });
           if (progress < 1) {
             frameRef.current = requestAnimationFrame(tick);
           } else {
             frameRef.current = null;
-            setDisplay(value);
+            setFrame(null);
           }
         };
         frameRef.current = requestAnimationFrame(tick);
@@ -97,7 +86,7 @@ function useCountUpOnView(value: number, animate: boolean) {
       observer.disconnect();
       stop();
     };
-  }, [animate, value]);
+  }, [animate, value, card]);
 
   return { cardRef, display };
 }

@@ -23,13 +23,15 @@ function isThemeMode(value: string | undefined): value is ThemeMode {
  */
 export function ThemeToggle({ className }: { className?: string }) {
   const { theme, setTheme } = useTheme();
-  const [mounted, setMounted] = React.useState(false);
+  const mounted = React.useSyncExternalStore(
+    () => () => {},
+    () => true,
+    () => false,
+  );
   const buttonRefs = React.useRef<(HTMLButtonElement | null)[]>([]);
 
-  // Avoid hydration mismatch: the stored theme is only known on the client.
-  React.useEffect(() => {
-    setMounted(true);
-  }, []);
+  // `mounted` is false on the server snapshot, so the stored theme (client-only)
+  // never causes a hydration mismatch.
 
   const current: ThemeMode = mounted && isThemeMode(theme) ? theme : "system";
 

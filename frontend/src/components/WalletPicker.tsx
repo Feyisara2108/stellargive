@@ -28,7 +28,6 @@ export function WalletPicker({ open, onSelect, onClose }: WalletPickerProps) {
   // Extensions inject their APIs after page load, so re-check every time it opens.
   useEffect(() => {
     if (!open) return;
-    setError(null);
     let cancelled = false;
     // Update each wallet as its probe settles so a slow one doesn't hold up the rest.
     for (const w of WALLETS) {
@@ -59,7 +58,13 @@ export function WalletPicker({ open, onSelect, onClose }: WalletPickerProps) {
   };
 
   return (
-    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (next) setError(null);
+        else onClose();
+      }}
+    >
       <DialogContent className="max-w-sm">
         <DialogHeader>
           <DialogTitle>Connect a wallet</DialogTitle>

@@ -1,29 +1,31 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useSyncExternalStore } from "react";
 import { onlineManager, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { WifiOff, RefreshCw } from "lucide-react";
 
+function subscribeOnline(callback: () => void) {
+  window.addEventListener("online", callback);
+  window.addEventListener("offline", callback);
+  return () => {
+    window.removeEventListener("online", callback);
+    window.removeEventListener("offline", callback);
+  };
+}
+
 export function OfflineBanner() {
-  const [isOffline, setIsOffline] = useState(false);
+  const isOffline = !useSyncExternalStore(
+    subscribeOnline,
+    () => navigator.onLine,
+    () => true,
+  );
   const [isRetrying, setIsRetrying] = useState(false);
   const queryClient = useQueryClient();
 
   useEffect(() => {
-    if (typeof navigator !== "undefined") {
-      setIsOffline(!navigator.onLine);
-    }
-
-    const handleOffline = () => {
-      setIsOffline(true);
-      onlineManager.setOnline(false);
-    };
-
-    const handleOnline = () => {
-      setIsOffline(false);
-      onlineManager.setOnline(true);
-    };
+    const handleOffline = () => onlineManager.setOnline(false);
+    const handleOnline = () => onlineManager.setOnline(true);
 
     window.addEventListener("offline", handleOffline);
     window.addEventListener("online", handleOnline);
@@ -38,9 +40,6 @@ export function OfflineBanner() {
     setIsRetrying(true);
     const online = typeof navigator !== "undefined" ? navigator.onLine : true;
     onlineManager.setOnline(online);
-    if (online) {
-      setIsOffline(false);
-    }
     try {
       await queryClient.refetchQueries();
     } catch {
