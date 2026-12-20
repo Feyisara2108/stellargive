@@ -22,6 +22,18 @@ interface PostUpdateFormProps {
 
 const MAX_CHARACTER_LIMIT = 280;
 
+/**
+ * Text for a field's polite live region. It changes only when the length
+ * crosses 90% of the limit, reaches it or goes over, so screen readers hear
+ * it once per threshold instead of on every keystroke.
+ */
+function limitAnnouncement(length: number, max: number): string {
+  if (length > max) return `Over the ${max} character limit.`;
+  if (length === max) return `Character limit of ${max} reached.`;
+  if (length >= max * 0.9) return `Approaching the ${max} character limit.`;
+  return "";
+}
+
 /** Mirrors the cap in the contract's `add_update`; the 11th fails with `TooManyUpdates`. */
 export const MAX_CAMPAIGN_UPDATES = 10;
 
@@ -165,11 +177,13 @@ export const PostUpdateForm: React.FC<PostUpdateFormProps> = ({
             <span
               id="update-char-count"
               className={isOverLimit ? "text-destructive font-medium" : "text-muted-foreground"}
-              aria-live="polite"
             >
               {isOverLimit
                 ? "0 characters remaining"
                 : `${remainingCharacters} characters remaining`}
+            </span>
+            <span className="sr-only" aria-live="polite" data-testid="update-char-announcement">
+              {limitAnnouncement(content.length, MAX_CHARACTER_LIMIT)}
             </span>
             {draftSaved && (
               <span className="text-xs text-muted-foreground italic">Draft saved</span>

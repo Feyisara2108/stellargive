@@ -5,10 +5,12 @@ import { Tag } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { Campaign } from "@/lib/soroban";
 import { ReviewPreviewToggle } from "./CampaignPreview";
-import type { FormValues } from "./schema";
+import { STEP_LABELS, TOTAL_STEPS, type FormValues } from "./schema";
 
 interface ReviewStepProps {
   active: boolean;
+  /** Receives the step heading, which the wizard focuses when this step opens. */
+  headingRef?: React.Ref<HTMLHeadingElement>;
   tokenSymbol: string;
   resolvedBeneficiaryName?: string | null;
   /** Payout split in basis points; only shown as a list when there are several beneficiaries. */
@@ -24,6 +26,7 @@ interface ReviewStepProps {
 /** Step 3: read-only summary of the campaign before launch. */
 export function ReviewStep({
   active,
+  headingRef,
   tokenSymbol,
   resolvedBeneficiaryName,
   payoutSplit,
@@ -38,6 +41,15 @@ export function ReviewStep({
 
   return (
     <div className={cn("space-y-4 text-sm", !active && "hidden")}>
+      {active && (
+        <h3
+          ref={headingRef}
+          tabIndex={-1}
+          className="text-sm font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
+        >
+          Step 3 of {TOTAL_STEPS}: {STEP_LABELS[3]}
+        </h3>
+      )}
       <div className="rounded-md bg-muted p-4 space-y-3">
         <div>
           <p className="text-muted-foreground text-xs">Title</p>

@@ -15,7 +15,13 @@ import { Input } from "@/components/ui/input";
 import { TokenSelector } from "@/components/TokenSelector";
 import { cn } from "@/lib/utils";
 import { INVALID_SHARES_MESSAGE } from "@/lib/contractErrors";
-import { MAX_DURATION_DAYS, MIN_TARGET_TOKEN, type FormValues } from "./schema";
+import {
+  MAX_DURATION_DAYS,
+  MIN_TARGET_TOKEN,
+  STEP_LABELS,
+  TOTAL_STEPS,
+  type FormValues,
+} from "./schema";
 import type { BeneficiaryResolution } from "./useBeneficiaryName";
 
 /** Payout-split state and handlers owned by CreateCampaignForm. */
@@ -34,6 +40,8 @@ export interface BeneficiarySplit {
 interface FundingStepProps {
   active: boolean;
   disabled?: boolean;
+  /** Receives the step heading, which the wizard focuses when this step opens. */
+  headingRef?: React.Ref<HTMLHeadingElement>;
   tokenSymbol: string;
   beneficiary: BeneficiaryResolution;
   split: BeneficiarySplit;
@@ -43,6 +51,7 @@ interface FundingStepProps {
 export function FundingStep({
   active,
   disabled,
+  headingRef,
   tokenSymbol,
   beneficiary,
   split,
@@ -52,6 +61,15 @@ export function FundingStep({
 
   return (
     <div className={cn("space-y-4", !active && "hidden")}>
+      {active && (
+        <h3
+          ref={headingRef}
+          tabIndex={-1}
+          className="text-sm font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
+        >
+          Step 2 of {TOTAL_STEPS}: {STEP_LABELS[2]}
+        </h3>
+      )}
       <FormField
         control={form.control}
         name="beneficiary"

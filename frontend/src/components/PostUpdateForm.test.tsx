@@ -189,3 +189,44 @@ describe("PostUpdateForm — update limit (#1093)", () => {
     expect(screen.queryByTestId("update-count")).not.toBeInTheDocument();
   });
 });
+
+describe("PostUpdateForm — character counter accessibility", () => {
+  function type(value: string) {
+    fireEvent.change(screen.getByPlaceholderText(/Tell your backers/i), { target: { value } });
+  }
+
+  it("is not a live region, so it is not announced on every keystroke", () => {
+    renderForm();
+    expect(screen.getByText("280 characters remaining")).not.toHaveAttribute("aria-live");
+    type("Hello");
+    expect(screen.getByText("275 characters remaining")).not.toHaveAttribute("aria-live");
+  });
+
+  it("is part of the textarea's accessible description", () => {
+    renderForm();
+    type("Hello");
+    expect(
+      screen.getByRole("textbox", { name: "Campaign update content" }),
+    ).toHaveAccessibleDescription("275 characters remaining");
+  });
+
+  it("announces only when the limit is near and when it is reached", () => {
+    renderForm();
+    const announcement = screen.getByTestId("update-char-announcement");
+    expect(announcement).toHaveAttribute("aria-live", "polite");
+
+    type("a".repeat(100));
+    expect(announcement).toHaveTextContent("");
+    type("a".repeat(251));
+    expect(announcement).toHaveTextContent("");
+
+    type("a".repeat(252));
+    expect(announcement).toHaveTextContent("Approaching the 280 character limit.");
+    // Typing within the band leaves the text unchanged, so nothing new is read.
+    type("a".repeat(270));
+    expect(announcement).toHaveTextContent("Approaching the 280 character limit.");
+
+    type("a".repeat(280));
+    expect(announcement).toHaveTextContent("Character limit of 280 reached.");
+  });
+});

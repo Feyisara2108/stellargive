@@ -15,7 +15,7 @@ import {
 } from "@/components/ui/dialog";
 import { Form } from "@/components/ui/form";
 import { Progress } from "@/components/ui/progress";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, PlusCircle } from "lucide-react";
 import { PREDEFINED_TOKENS } from "@/components/TokenSelector";
@@ -25,7 +25,6 @@ import {
   MAX_BENEFICIARIES,
   MAX_DESCRIPTION_LEN,
   STEP_FIELDS,
-  STEP_LABELS,
   TOTAL_STEPS,
   buildBeneficiaries,
   buildPreviewCampaign,
@@ -61,6 +60,16 @@ export function CreateCampaignForm({ inline = false }: { inline?: boolean }) {
   const togglePreview = () => setShowPreview((v) => !v);
 
   const [step, setStep] = useState(1);
+  // Each step's heading, so focus can follow the wizard to the step it opens.
+  const stepHeadings = useRef<Record<number, HTMLHeadingElement | null>>({});
+  // Set by Continue and Back only, so opening the form does not move focus.
+  const focusNewStep = useRef(false);
+
+  useEffect(() => {
+    if (!focusNewStep.current) return;
+    focusNewStep.current = false;
+    stepHeadings.current[step]?.focus();
+  }, [step]);
 
   const form = useForm<FormValues>({
     resolver: zodResolver(formSchema),
@@ -83,15 +92,23 @@ export function CreateCampaignForm({ inline = false }: { inline?: boolean }) {
 
   const nextStep = async () => {
     const fieldsToValidate = STEP_FIELDS[step] || [];
-    const isValid = await form.trigger(fieldsToValidate);
+    // shouldFocus moves focus to the first invalid field when the step is blocked.
+    const isValid = await form.trigger(fieldsToValidate, { shouldFocus: true });
+    if (!isValid) return;
     // The share-total issue lives on a virtual path, so trigger() never
     // reports it; check it explicitly before leaving the Funding step.
-    if (isValid && !(step === 2 && sharesTotalError)) {
-      setStep((s) => Math.min(s + 1, TOTAL_STEPS));
+    if (step === 2 && sharesTotalError) {
+      form.setFocus("beneficiaryShare");
+      return;
     }
+    focusNewStep.current = true;
+    setStep((s) => Math.min(s + 1, TOTAL_STEPS));
   };
 
-  const prevStep = () => setStep((s) => Math.max(s - 1, 1));
+  const prevStep = () => {
+    focusNewStep.current = true;
+    setStep((s) => Math.max(s - 1, 1));
+  };
 
   const selectedTokenMeta = PREDEFINED_TOKENS.find((t) => t.address === formValues.acceptedToken);
   const tokenSymbol = selectedTokenMeta ? selectedTokenMeta.symbol : "Tokens";
@@ -167,12 +184,6 @@ export function CreateCampaignForm({ inline = false }: { inline?: boolean }) {
     <Form {...form}>
       <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
         <div className="mb-4 space-y-2">
-          <div className="flex justify-between text-xs text-muted-foreground">
-            <span>
-              Step {step} of {TOTAL_STEPS}
-            </span>
-            <span>{STEP_LABELS[step]}</span>
-          </div>
           <Progress
             value={(step / TOTAL_STEPS) * 100}
             className="h-2"
@@ -185,12 +196,18 @@ export function CreateCampaignForm({ inline = false }: { inline?: boolean }) {
           <div className="space-y-4">
             <DetailsStep
               active={step === 1}
+              headingRef={(el) => {
+                stepHeadings.current[1] = el;
+              }}
               disabled={createCampaign.isPending}
               tags={tags}
               upload={upload}
             />
             <FundingStep
               active={step === 2}
+              headingRef={(el) => {
+                stepHeadings.current[2] = el;
+              }}
               disabled={createCampaign.isPending}
               tokenSymbol={tokenSymbol}
               beneficiary={beneficiary}
@@ -207,6 +224,9 @@ export function CreateCampaignForm({ inline = false }: { inline?: boolean }) {
             />
             <ReviewStep
               active={step === 3}
+              headingRef={(el) => {
+                stepHeadings.current[3] = el;
+              }}
               tokenSymbol={tokenSymbol}
               resolvedBeneficiaryName={beneficiary.resolvedBeneficiaryName}
               payoutSplit={payoutSplit}

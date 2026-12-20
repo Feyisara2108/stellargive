@@ -49,6 +49,18 @@ import { logger } from "@/lib/logger";
 const FIRED_MILESTONES = new Set<string>();
 const milestoneKey = (campaignId: bigint, m: MilestonePercent) => `${campaignId.toString()}:${m}`;
 
+/**
+ * Text for a field's polite live region. It changes only when the length
+ * crosses 90% of the limit, reaches it or goes over, so screen readers hear
+ * it once per threshold instead of on every keystroke.
+ */
+function limitAnnouncement(length: number, max: number): string {
+  if (length > max) return `Over the ${max} character limit.`;
+  if (length === max) return `Character limit of ${max} reached.`;
+  if (length >= max * 0.9) return `Approaching the ${max} character limit.`;
+  return "";
+}
+
 // Namespaced per accepted token so an amount typed for one (donor cap,
 // decimals) never pre-fills a donation to a different token.
 const LAST_DONATED_AMOUNT_KEY_PREFIX = "stellargive_last_donated_amount";
@@ -556,11 +568,7 @@ export function DonateModal({
               <div className="grid gap-2">
                 <div className="flex items-center justify-between">
                   <Label htmlFor="dedication">Dedication message (optional)</Label>
-                  <span
-                    id="dedication-counter"
-                    className="text-xs text-muted-foreground"
-                    aria-live="polite"
-                  >
+                  <span id="dedication-counter" className="text-xs text-muted-foreground">
                     {message.length}/{DEDICATION_MAX_LENGTH}
                   </span>
                 </div>
@@ -574,6 +582,9 @@ export function DonateModal({
                   onChange={(e) => setMessage(e.target.value.slice(0, DEDICATION_MAX_LENGTH))}
                   disabled={donate.isPending}
                 />
+                <span className="sr-only" aria-live="polite">
+                  {limitAnnouncement(message.length, DEDICATION_MAX_LENGTH)}
+                </span>
               </div>
             </div>
             {/* Fee estimate row — always occupies space so GasWarning arrival
