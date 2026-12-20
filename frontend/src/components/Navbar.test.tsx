@@ -1,6 +1,6 @@
 import React, { ReactNode } from "react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, waitFor, fireEvent, within } from "@testing-library/react";
+import { render, screen, waitFor, fireEvent, within } from "@/test/render";
 import userEvent from "@testing-library/user-event";
 import { Navbar } from "./Navbar";
 import { MockWalletProvider, useMockWallet } from "./MockWalletProvider";
@@ -45,9 +45,25 @@ vi.mock("@/lib/wallet", () => ({
 // menu toggle - stub it out so this test isn't coupled to its internals (form
 // validation, draft storage, etc.). The real ThemeToggle is used so the tests
 // can check how many theme radiogroups end up in the DOM.
-vi.mock("@/components/CreateCampaignForm", () => ({
-  CreateCampaignForm: () => <button data-testid="create-campaign-form">Start a Campaign</button>,
-}));
+// It is a real (Radix) dialog, though, so the drawer tests can check that the
+// dialog handles Escape before the drawer does.
+vi.mock("@/components/CreateCampaignForm", async () => {
+  const { Dialog, DialogContent, DialogTitle, DialogTrigger } =
+    await import("@/components/ui/dialog");
+  return {
+    CreateCampaignForm: () => (
+      <Dialog>
+        <DialogTrigger asChild>
+          <button data-testid="create-campaign-form">Start a Campaign</button>
+        </DialogTrigger>
+        <DialogContent aria-describedby={undefined}>
+          <DialogTitle>Create a campaign</DialogTitle>
+          <input aria-label="Campaign title" />
+        </DialogContent>
+      </Dialog>
+    ),
+  };
+});
 
 /** Same test-wrapper pattern as WalletConnect.test.tsx, so we can drive the
  * mock wallet's connect/disconnect state from inside a test. */
@@ -303,7 +319,9 @@ describe("Navbar — mobile menu toggle", () => {
     const { container } = await renderNavbarConnected();
     fireEvent.click(screen.getByLabelText(/open menu/i));
 
-    const backdrop = container.querySelector<HTMLElement>(".fixed.inset-0");
+    // Portalled to <body>, outside the rendered container.
+    expect(container.querySelector(".fixed.inset-0")).toBeNull();
+    const backdrop = document.body.querySelector<HTMLElement>(".fixed.inset-0");
     expect(backdrop).not.toBeNull();
     fireEvent.click(backdrop!);
 
@@ -332,5 +350,98 @@ describe("Navbar — brand link and landmark structure", () => {
   it("renders the outer wrapper as a header, not a nav", async () => {
     const { container } = await renderNavbarConnected();
     expect(container.querySelector("header")).toBeInTheDocument();
+  });
+});
+
+describe("Navbar — mobile drawer is portalled out of the header", () => {
+  it("renders the backdrop and drawer under <body>, outside the blurred header", async () => {
+    await renderNavbarConnected();
+    const menuButton = screen.getByLabelText(/open menu/i);
+    fireEvent.click(menuButton);
+
+    const header = screen.getByRole("banner");
+    const drawer = screen.getByRole("dialog", { name: "Navigation menu" });
+    const backdrop = document.body.querySelector<HTMLElement>(".fixed.inset-0");
+
+    expect(header).not.toContainElement(drawer);
+    expect(header).not.toContainElement(backdrop);
+    expect(drawer.parentElement).toBe(document.body);
+    expect(backdrop?.parentElement).toBe(document.body);
+    expect(menuButton).toHaveAttribute("aria-controls", drawer.id);
+    expect(drawer.id).toBe("mobile-drawer");
+  });
+
+  it("still focuses the first control on open and returns focus on close", async () => {
+    await renderNavbarConnected();
+    const menuButton = screen.getByLabelText(/open menu/i);
+    fireEvent.click(menuButton);
+
+    expect(screen.getByLabelText(/close menu/i)).toHaveFocus();
+
+    fireEvent.click(screen.getByLabelText(/close menu/i));
+    expect(screen.queryByRole("dialog", { name: "Navigation menu" })).not.toBeInTheDocument();
+    expect(menuButton).toHaveFocus();
+  });
+});
+
+describe("Navbar — drawer focus trap with late and nested controls", () => {
+  it("wraps Shift+Tab from the first control to Disconnect once the wallet dropdown is open", async () => {
+    await renderNavbarConnected();
+    fireEvent.click(screen.getByLabelText(/open menu/i));
+    const drawer = screen.getByRole("dialog", { name: "Navigation menu" });
+    const closeButton = within(drawer).getByLabelText(/close menu/i);
+    expect(closeButton).toHaveFocus();
+
+    // A mouse click that does not move focus (as in Safari) opens the dropdown
+    // after the drawer did, adding Disconnect as the drawer's last control.
+    fireEvent.click(within(drawer).getByRole("button", { name: /GTES/i }));
+    const disconnect = await within(drawer).findByRole("button", { name: /disconnect/i });
+    expect(closeButton).toHaveFocus();
+
+    fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
+    expect(disconnect).toHaveFocus();
+
+    fireEvent.keyDown(document, { key: "Tab" });
+    expect(closeButton).toHaveFocus();
+  });
+
+  it("closes only the create-campaign dialog when Escape is pressed inside it", async () => {
+    const user = userEvent.setup();
+    await renderNavbarConnected();
+    await user.click(screen.getByLabelText(/open menu/i));
+    const drawer = screen.getByRole("dialog", { name: "Navigation menu" });
+
+    await user.click(await within(drawer).findByRole("button", { name: "Start a Campaign" }));
+    const campaignDialog = await screen.findByRole("dialog", { name: "Create a campaign" });
+    expect(campaignDialog).toBeInTheDocument();
+
+    await user.keyboard("{Escape}");
+
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Create a campaign" })).not.toBeInTheDocument(),
+    );
+    expect(screen.getByRole("dialog", { name: "Navigation menu" })).toBeInTheDocument();
+
+    // With the nested dialog gone, Escape closes the drawer again.
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "Navigation menu" })).not.toBeInTheDocument();
+  });
+
+  it("ignores a Tab that a nested dialog has already handled", async () => {
+    await renderNavbarConnected();
+    fireEvent.click(screen.getByLabelText(/open menu/i));
+    const closeButton = screen.getByLabelText(/close menu/i);
+    expect(closeButton).toHaveFocus();
+
+    const event = new KeyboardEvent("keydown", {
+      key: "Tab",
+      shiftKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    event.preventDefault();
+    document.dispatchEvent(event);
+
+    expect(closeButton).toHaveFocus();
   });
 });
