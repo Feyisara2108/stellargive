@@ -274,18 +274,9 @@ export function CampaignDetailsClient({
                 </a>
               )}
               {campaign.status === "Active" && (
-                <span
-                  role="status"
-                  aria-label={
-                    !countdown.isReady
-                      ? "Calculating time remaining"
-                      : countdown.isEnded
-                        ? "Campaign has ended"
-                        : `Time remaining: ${countdown.days} days, ${countdown.hours} hours, ${countdown.minutes} minutes`
-                  }
-                  className="inline-flex items-center gap-1 font-medium text-orange-500"
-                >
+                <span className="inline-flex items-center gap-1 font-medium text-amber-700 dark:text-amber-400">
                   <span aria-hidden="true">⏱️</span>{" "}
+                  <span className="sr-only">Time remaining:</span>
                   {!countdown.isReady
                     ? "--d --h --m left"
                     : countdown.isEnded

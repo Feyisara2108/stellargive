@@ -317,3 +317,25 @@ describe("CampaignDetailsClient token amounts", () => {
     expect(screen.getByTestId("top-donors")).toHaveAttribute("data-symbol", "XLM");
   });
 });
+
+describe("CampaignDetailsClient countdown", () => {
+  beforeEach(() => {
+    walletState.address = WALLET;
+    walletState.isWrongNetwork = false;
+    const inTwoDays = BigInt(Math.floor(Date.now() / 1000) + 2 * 86_400);
+    campaignState.campaign = makeCampaign({ deadline: inTwoDays });
+  });
+
+  it("reads once in reading order instead of announcing every update", async () => {
+    renderPage();
+
+    const prefix = await screen.findByText("Time remaining:", {}, SLOW_LOAD);
+    const countdown = prefix.parentElement!;
+
+    expect(prefix).toHaveClass("sr-only");
+    expect(countdown).not.toHaveAttribute("role");
+    expect(countdown).not.toHaveAttribute("aria-label");
+    expect(countdown).toHaveTextContent(/\d+d \d+h \d+m left/);
+    expect(countdown).toHaveClass("text-amber-700", "dark:text-amber-400");
+  });
+});
