@@ -203,10 +203,11 @@ export function CommandPalette({ open: openProp, onOpenChange }: CommandPaletteP
   };
 
   useEffect(() => {
-    const el = listRef.current?.children[activeIndex];
     setActiveIndex(0);
   }, [filteredItems.length]);
 
+  // Options sit inside per-section groups, so find the active one by its
+  // data-index rather than by position among the listbox's children.
   useEffect(() => {
     const el = listRef.current?.querySelector(`[data-index="${activeIndex}"]`);
     if (el instanceof HTMLElement) {

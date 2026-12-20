@@ -205,6 +205,25 @@ describe("CommandPalette", () => {
     expect(screen.queryByPlaceholderText("Search campaigns...")).not.toBeInTheDocument();
   });
 
+  it("scrolls the active option itself into view, not its section", () => {
+    render(<CommandPalette />);
+    fireEvent.keyDown(document, { key: "k", ctrlKey: true });
+
+    const dialogContent = screen.getByRole("dialog");
+    const options = screen.getAllByRole("option");
+    const scrollIntoView = vi.mocked(Element.prototype.scrollIntoView);
+
+    // ArrowDown four times moves from the first option to the fifth.
+    for (let i = 0; i < 4; i++) {
+      fireEvent.keyDown(dialogContent, { key: "ArrowDown" });
+    }
+
+    expect(options[4]).toHaveAttribute("aria-selected", "true");
+    const lastCall = scrollIntoView.mock.calls.length - 1;
+    expect(scrollIntoView.mock.contexts[lastCall]).toBe(options[4]);
+    expect(scrollIntoView).toHaveBeenLastCalledWith({ block: "nearest" });
+  });
+
   it("ignores unrelated keyboard shortcuts", () => {
     render(<CommandPalette />);
 
