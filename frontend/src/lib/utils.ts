@@ -93,15 +93,20 @@ export function getCampaignImageUrl(uri?: string) {
   return resolveIpfsUrl(uri);
 }
 
-function getStellarExpertNetwork(): string {
-  return NETWORK_PASSPHRASE === Networks.PUBLIC ? "mainnet" : "testnet";
+// stellar.expert's explorer only serves "testnet" and "public". Any other
+// configured network falls back to testnet.
+export function getStellarExpertNetwork(): "testnet" | "public" {
+  return NETWORK_PASSPHRASE === Networks.PUBLIC ? "public" : "testnet";
 }
 
 export function getStellarExpertTxUrl(txHash: string): string {
   return `https://stellar.expert/explorer/${getStellarExpertNetwork()}/tx/${txHash}`;
 }
 
-export function getStellarExpertAccountUrl(address: string, network?: string): string {
+export function getStellarExpertAccountUrl(
+  address: string,
+  network?: "testnet" | "public",
+): string {
   return `https://stellar.expert/explorer/${network ?? getStellarExpertNetwork()}/account/${address}`;
 }
 
