@@ -590,6 +590,31 @@ describe("WalletProvider", () => {
     });
   });
 
+  describe("blocked site data", () => {
+    it("still connects and closes the picker when storage throws", async () => {
+      const blocked = () => {
+        throw new Error("blocked");
+      };
+      const getItem = vi.spyOn(Storage.prototype, "getItem").mockImplementation(blocked);
+      const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(blocked);
+      vi.mocked(wallet.connectWallet).mockResolvedValue("G54321");
+      const user = userEvent.setup();
+      render(
+        <WalletProvider>
+          <TestComponent />
+        </WalletProvider>,
+      );
+
+      await connectVia(user, "Albedo");
+
+      await waitFor(() => expect(screen.getByTestId("address")).toHaveTextContent("G54321"));
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+      getItem.mockRestore();
+      setItem.mockRestore();
+    });
+  });
+
   describe("switchNetwork", () => {
     it("reports unsupported when the wallet API has no switch capability", async () => {
       const user = userEvent.setup();

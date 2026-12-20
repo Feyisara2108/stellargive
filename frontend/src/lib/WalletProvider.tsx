@@ -95,11 +95,10 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
           setIsWalletConnected(true);
           fetchWalletNetwork();
 
-          const wasConnected = localStorage.getItem(WALLET_CONNECTED_KEY) === "true";
-          if (wasConnected) {
+          if (readFlag(WALLET_CONNECTED_KEY)) {
             notify.info("Wallet reconnected");
           } else {
-            localStorage.setItem(WALLET_CONNECTED_KEY, "true");
+            writeFlag(WALLET_CONNECTED_KEY, true);
           }
         }
       } catch {
@@ -153,7 +152,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
         setIsWalletConnected(true);
         fetchWalletNetwork();
         writeFlag(WALLET_DISCONNECTED_KEY, false);
-        localStorage.setItem(WALLET_CONNECTED_KEY, "true");
+        writeFlag(WALLET_CONNECTED_KEY, true);
         settlePicker(true);
       } catch (e) {
         logger.error("Failed to connect wallet", e);
