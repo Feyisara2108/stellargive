@@ -381,12 +381,26 @@ function tagsEqual(a: string[] | undefined, b: string[] | undefined): boolean {
   return a.every((tag, i) => tag === b[i]);
 }
 
+function beneficiariesEqual(
+  a: Campaign["beneficiaries"],
+  b: Campaign["beneficiaries"],
+): boolean {
+  if (a === b) return true;
+  if (!a || !b) return a === b;
+  if (a.length !== b.length) return false;
+  return a.every(
+    (entry, i) => entry.address === b[i].address && entry.share === b[i].share,
+  );
+}
+
 function tokenMetaEqual(a: TokenMetadata | undefined, b: TokenMetadata | undefined): boolean {
   if (a === b) return true;
   if (!a || !b) return false;
   return a.symbol === b.symbol && a.decimals === b.decimals && a.name === b.name;
 }
 
+// Every campaign field read by the card or its children must be compared here so
+// a changed value never leaves stale rendered output behind.
 export const CampaignCard = React.memo(CampaignCardComponent, (prevProps, nextProps) => {
   return (
     prevProps.campaign.id === nextProps.campaign.id &&
@@ -395,6 +409,10 @@ export const CampaignCard = React.memo(CampaignCardComponent, (prevProps, nextPr
     prevProps.campaign.target_amount === nextProps.campaign.target_amount &&
     prevProps.campaign.deadline === nextProps.campaign.deadline &&
     prevProps.campaign.title === nextProps.campaign.title &&
+    prevProps.campaign.description === nextProps.campaign.description &&
+    prevProps.campaign.creator === nextProps.campaign.creator &&
+    prevProps.campaign.beneficiary === nextProps.campaign.beneficiary &&
+    prevProps.campaign.max_per_donor === nextProps.campaign.max_per_donor &&
     prevProps.campaign.metadata_uri === nextProps.campaign.metadata_uri &&
     prevProps.campaign.category === nextProps.campaign.category &&
     prevProps.campaign.accepted_token === nextProps.campaign.accepted_token &&
@@ -402,6 +420,7 @@ export const CampaignCard = React.memo(CampaignCardComponent, (prevProps, nextPr
     prevProps.highlightLabel === nextProps.highlightLabel &&
     prevProps.isPreview === nextProps.isPreview &&
     tokenMetaEqual(prevProps.preloadedTokenMeta, nextProps.preloadedTokenMeta) &&
-    tagsEqual(prevProps.campaign.tags, nextProps.campaign.tags)
+    tagsEqual(prevProps.campaign.tags, nextProps.campaign.tags) &&
+    beneficiariesEqual(prevProps.campaign.beneficiaries, nextProps.campaign.beneficiaries)
   );
 });

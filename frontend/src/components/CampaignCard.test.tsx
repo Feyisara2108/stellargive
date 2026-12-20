@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
+import { Profiler } from "react";
 import { render, screen } from "@/test/render";
 import userEvent from "@testing-library/user-event";
 import { axe, toHaveNoViolations } from "jest-axe";
@@ -65,6 +66,7 @@ vi.mock("@/components/DonateModal", () => ({
         data-testid="donate-modal"
         data-open={open ? "true" : "false"}
         data-suggested-amount={suggestedAmount ?? ""}
+        data-max-per-donor={campaign.max_per_donor?.toString() ?? ""}
       >
         Donate to {campaign.title}
       </button>
@@ -73,7 +75,12 @@ vi.mock("@/components/DonateModal", () => ({
 
 vi.mock("@/components/ClaimButton", () => ({
   ClaimButton: ({ campaign }: { campaign: Campaign }) => (
-    <button data-testid="claim-button">Claim {campaign.title}</button>
+    <button
+      data-testid="claim-button"
+      data-beneficiaries={JSON.stringify(campaign.beneficiaries ?? [])}
+    >
+      Claim {campaign.title}
+    </button>
   ),
 }));
 
@@ -554,6 +561,79 @@ describe("CampaignCard", () => {
 
       const after = screen.getByText(/Ends/i).textContent;
       expect(after).not.toBe(before);
+    });
+
+    it("updates rendered creator and beneficiary when those fields change", () => {
+      const { rerender } = render(<CampaignCard campaign={baseCampaign} />);
+      const links = screen.getAllByTestId("address-link");
+      expect(links[0]).toHaveTextContent(baseCampaign.creator);
+      expect(links[1]).toHaveTextContent(baseCampaign.beneficiary);
+
+      const updated = {
+        ...baseCampaign,
+        creator: "GANEWCREATORAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        beneficiary: "GANewBeneficiaryAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      };
+      rerender(<CampaignCard campaign={updated} />);
+
+      const updatedLinks = screen.getAllByTestId("address-link");
+      expect(updatedLinks[0]).toHaveTextContent(updated.creator);
+      expect(updatedLinks[1]).toHaveTextContent(updated.beneficiary);
+    });
+
+    it("updates rendered output when beneficiaries or max_per_donor change", () => {
+      const { rerender } = render(
+        <CampaignCard campaign={{ ...baseCampaign, max_per_donor: 100n }} />,
+      );
+      expect(screen.getByTestId("donate-modal")).toHaveAttribute("data-max-per-donor", "100");
+      expect(screen.getByTestId("claim-button")).toHaveAttribute(
+        "data-beneficiaries",
+        JSON.stringify(baseCampaign.beneficiaries),
+      );
+
+      const nextBeneficiaries = [
+        { address: "GANEWBENEFICIARYAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", share: 7000 },
+        { address: "GAOTHERBENEFICIARYAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", share: 3000 },
+      ];
+      rerender(
+        <CampaignCard
+          campaign={{
+            ...baseCampaign,
+            max_per_donor: 200n,
+            beneficiaries: nextBeneficiaries,
+          }}
+        />,
+      );
+
+      expect(screen.getByTestId("donate-modal")).toHaveAttribute("data-max-per-donor", "200");
+      expect(screen.getByTestId("claim-button")).toHaveAttribute(
+        "data-beneficiaries",
+        JSON.stringify(nextBeneficiaries),
+      );
+    });
+
+    it("does not re-render when rerendered with an equal-valued new campaign object", () => {
+      const onRender = vi.fn();
+      const { rerender } = render(
+        <Profiler id="campaign-card" onRender={onRender}>
+          <CampaignCard campaign={baseCampaign} />
+        </Profiler>,
+      );
+      expect(onRender).toHaveBeenCalledTimes(1);
+
+      rerender(
+        <Profiler id="campaign-card" onRender={onRender}>
+          <CampaignCard
+            campaign={{
+              ...baseCampaign,
+              beneficiaries: baseCampaign.beneficiaries.map((b) => ({ ...b })),
+              tags: baseCampaign.tags ? [...baseCampaign.tags] : undefined,
+            }}
+          />
+        </Profiler>,
+      );
+
+      expect(onRender).toHaveBeenCalledTimes(1);
     });
   });
 });
