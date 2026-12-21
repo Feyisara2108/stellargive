@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AdminPanel } from "./AdminPanel";
@@ -104,6 +104,10 @@ beforeEach(() => {
   try {
     localStorage.clear();
   } catch {}
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 
 describe("AdminPanel – platform configuration", () => {
@@ -219,7 +223,6 @@ describe("AdminPanel – pause", () => {
 
     await waitFor(() => expect(errorSpy).toHaveBeenCalled());
     expect(screen.getByRole("dialog")).toBeInTheDocument();
-    errorSpy.mockRestore();
   });
 
   it("disables the trigger while a pause is pending", () => {
@@ -277,7 +280,6 @@ describe("AdminPanel – unpause", () => {
 
     await waitFor(() => expect(errorSpy).toHaveBeenCalled());
     expect(screen.getByRole("dialog")).toBeInTheDocument();
-    errorSpy.mockRestore();
   });
 
   it("disables the trigger while an unpause is pending", () => {
@@ -331,7 +333,6 @@ describe("AdminPanel – cancel campaign", () => {
 
     await waitFor(() => expect(errorSpy).toHaveBeenCalled());
     expect(screen.getByRole("dialog")).toBeInTheDocument();
-    errorSpy.mockRestore();
   });
 
   it("shows the Cancelling... state and disables the dialog buttons while pending", async () => {
@@ -386,7 +387,6 @@ describe("AdminPanel – post update", () => {
 
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("Update rejected");
     expect(screen.getByRole("dialog")).toBeInTheDocument();
-    errorSpy.mockRestore();
   });
 
   it("disables the Post Update triggers while an update is pending", () => {
@@ -542,7 +542,7 @@ describe("AdminPanel – ownership transfer", () => {
   it("keeps the dialog open when the transfer fails", async () => {
     hooks.wallet.address = VALID_ADDRESS;
     hooks.setOwner.mutateAsync.mockRejectedValue(new Error("rejected"));
-    vi.spyOn(console, "error").mockImplementation(() => {});
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     const user = renderPanel();
 
     await user.type(screen.getByLabelText(/New owner address/i), NEW_OWNER);

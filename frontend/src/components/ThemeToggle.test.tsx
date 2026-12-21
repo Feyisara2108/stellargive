@@ -1,10 +1,12 @@
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { ThemeToggle } from "./ThemeToggle";
 import { ThemeProvider } from "next-themes";
 import { axe, toHaveNoViolations } from "jest-axe";
 
 expect.extend(toHaveNoViolations);
+
+const originalMatchMedia = window.matchMedia;
 
 function renderToggle(props: { defaultTheme?: string } = {}) {
   return render(
@@ -43,6 +45,10 @@ describe("ThemeToggle", () => {
     document.documentElement.style.cssText = "";
     vi.clearAllMocks();
     mockSystemDark(false);
+  });
+
+  afterEach(() => {
+    window.matchMedia = originalMatchMedia;
   });
 
   it("should have no accessibility violations", async () => {

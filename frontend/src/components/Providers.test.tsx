@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, afterAll } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Providers } from "./Providers";
@@ -7,18 +7,27 @@ import { useWallet } from "@/lib/WalletProvider";
 import React from "react";
 
 // Mock matchMedia for NextThemes
+const originalMatchMedia = window.matchMedia;
+const mockedMatchMedia = vi.fn().mockImplementation((query) => ({
+  matches: false,
+  media: query,
+  onchange: null,
+  addListener: vi.fn(), // deprecated
+  removeListener: vi.fn(), // deprecated
+  addEventListener: vi.fn(),
+  removeEventListener: vi.fn(),
+  dispatchEvent: vi.fn(),
+}));
 Object.defineProperty(window, "matchMedia", {
   writable: true,
-  value: vi.fn().mockImplementation((query) => ({
-    matches: false,
-    media: query,
-    onchange: null,
-    addListener: vi.fn(), // deprecated
-    removeListener: vi.fn(), // deprecated
-    addEventListener: vi.fn(),
-    removeEventListener: vi.fn(),
-    dispatchEvent: vi.fn(),
-  })),
+  value: mockedMatchMedia,
+});
+
+afterAll(() => {
+  Object.defineProperty(window, "matchMedia", {
+    writable: true,
+    value: originalMatchMedia,
+  });
 });
 
 // A component that requires wallet authentication
@@ -111,13 +120,17 @@ describe("MockWalletProvider", () => {
 
   it("throws error if useMockWallet is used outside MockWalletProvider", () => {
     const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-    const TestComponent = () => {
-      useMockWallet();
-      return null;
-    };
-    expect(() => render(<TestComponent />)).toThrow(
-      "useMockWallet must be used within a MockWalletProvider",
-    );
-    consoleSpy.mockRestore();
+    try {
+      const TestComponent = () => {
+        useMockWallet();
+        return null;
+      };
+      expect(() => render(<TestComponent />)).toThrow(
+        "useMockWallet must be used within a MockWalletProvider",
+      );
+      expect(consoleSpy).toHaveBeenCalled();
+    } finally {
+      consoleSpy.mockRestore();
+    }
   });
 });
