@@ -166,9 +166,35 @@ export const DEFAULT_CAMPAIGNS: CampaignSeed[] = [
   },
 ];
 
+export interface TopDonorSeed {
+  address: string;
+  amount: bigint;
+}
+
+export interface CampaignUpdateSeed {
+  content: string;
+  timestamp: bigint;
+}
+
 export interface MockSorobanRPCOptions {
   tokenSymbol?: string;
   tokenDecimals?: number;
+  /** Opt-in `get_top_donors` fixtures, keyed by campaign id. Omitted ids answer with an empty list. */
+  topDonorsByCampaign?: Record<number, TopDonorSeed[]>;
+  /** Opt-in `get_updates` fixtures, keyed by campaign id. Omitted ids answer with an empty list. */
+  updatesByCampaign?: Record<number, CampaignUpdateSeed[]>;
+}
+
+function topDonorScVal(donor: TopDonorSeed): xdr.ScVal {
+  return xdr.ScVal.scvVec([new Address(donor.address).toScVal(), nativeToScVal(donor.amount, { type: "i128" })]);
+}
+
+function campaignUpdateScVal(update: CampaignUpdateSeed): xdr.ScVal {
+  const entries: [string, xdr.ScVal][] = [
+    ["content", nativeToScVal(update.content, { type: "string" })],
+    ["timestamp", nativeToScVal(update.timestamp, { type: "u64" })],
+  ];
+  return xdr.ScVal.scvMap(entries.map(([k, v]) => new xdr.ScMapEntry({ key: sym(k), val: v })));
 }
 
 /**
@@ -181,7 +207,8 @@ export async function mockSorobanRPC(
   campaigns: CampaignSeed[],
   options: MockSorobanRPCOptions = {},
 ) {
-  const { tokenSymbol = "XLM", tokenDecimals = 7 } = options;
+  const { tokenSymbol = "XLM", tokenDecimals = 7, topDonorsByCampaign = {}, updatesByCampaign = {} } =
+    options;
 
   await page.route("**/soroban/rpc*", async (route) => {
     const request = route.request();
@@ -230,6 +257,32 @@ export async function mockSorobanRPC(
           contentType: "application/json",
           body: JSON.stringify(
             ok(id, nativeToScVal(campaigns.length, { type: "u32" }).toXDR("base64")),
+          ),
+        });
+        return;
+      }
+
+      if (fn === "get_top_donors") {
+        const wanted = Number(call?.args?.[0] ?? 0);
+        const donors = topDonorsByCampaign[wanted] ?? [];
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify(
+            ok(id, xdr.ScVal.scvVec(donors.map(topDonorScVal)).toXDR("base64")),
+          ),
+        });
+        return;
+      }
+
+      if (fn === "get_updates") {
+        const wanted = Number(call?.args?.[0] ?? 0);
+        const updates = updatesByCampaign[wanted] ?? [];
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify(
+            ok(id, xdr.ScVal.scvVec(updates.map(campaignUpdateScVal)).toXDR("base64")),
           ),
         });
         return;
