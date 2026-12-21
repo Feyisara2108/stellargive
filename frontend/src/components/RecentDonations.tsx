@@ -130,7 +130,7 @@ export function RecentDonations({
           </CardTitle>
         </CardHeader>
         <CardContent>
-          <div className="text-center py-8 text-red-500 text-sm">
+          <div className="text-center py-8 text-destructive text-sm">
             Unable to load recent donations
           </div>
         </CardContent>
@@ -145,7 +145,8 @@ export function RecentDonations({
     <Card className="h-full">
       <CardHeader className="flex flex-row items-center justify-between pb-4">
         <CardTitle className="text-lg flex items-center gap-2">
-          <Heart className="w-4 h-4 text-primary fill-primary/20" /> Recent Donations
+          <Heart className="w-4 h-4 text-primary fill-primary/20" /> Recent
+          Donations
         </CardTitle>
         {Boolean(donations?.length) && (
           <Link

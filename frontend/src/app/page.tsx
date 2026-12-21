@@ -251,6 +251,84 @@ function FeaturedCarousel() {
   );
 }
 
+export function curateHighlights(campaigns: Campaign[] | undefined) {
+  if (!campaigns) return [];
+
+  return campaigns
+    .filter((campaign) => campaign.status === "Active")
+    .sort((a, b) => {
+      const aProgress =
+        a.target_amount > 0n
+          ? Number(a.raised_amount) / Number(a.target_amount)
+          : 0;
+      const bProgress =
+        b.target_amount > 0n
+          ? Number(b.raised_amount) / Number(b.target_amount)
+          : 0;
+      return bProgress - aProgress;
+    })
+    .slice(0, 6);
+}
+
+export function FeaturedCarousel() {
+  const { data: campaigns, isError, refetch } = useRecentCampaigns();
+  const highlights = curateHighlights(campaigns);
+
+  if (isError) {
+    return (
+      <section
+        className="py-16 container"
+        aria-labelledby="featured-campaigns-heading"
+      >
+        <div className="space-y-2">
+          <h2
+            id="featured-campaigns-heading"
+            className="text-3xl font-bold tracking-tight"
+          >
+            Featured Campaigns
+          </h2>
+          <div className="flex flex-col items-start gap-3 rounded-lg border border-destructive/20 p-6">
+            <p className="text-sm text-destructive">
+              Unable to load featured campaigns.
+            </p>
+            <Button variant="outline" onClick={() => void refetch()}>
+              Retry
+            </Button>
+          </div>
+        </div>
+      </section>
+    );
+  }
+
+  if (highlights.length === 0) {
+    return null;
+  }
+
+  return (
+    <section
+      className="py-16 container"
+      aria-labelledby="featured-campaigns-heading"
+    >
+      <div className="mb-8 space-y-1">
+        <h2
+          id="featured-campaigns-heading"
+          className="text-3xl font-bold tracking-tight"
+        >
+          Featured Campaigns
+        </h2>
+        <p className="text-muted-foreground">
+          Campaigns close to their goals and gaining momentum.
+        </p>
+      </div>
+      <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+        {highlights.map((campaign) => (
+          <CampaignCard key={campaign.id.toString()} campaign={campaign} />
+        ))}
+      </div>
+    </section>
+  );
+}
+
 export default function Home() {
   return (
     <div className="flex flex-col min-h-screen">
@@ -282,7 +360,8 @@ export default function Home() {
                 <Zap className="w-4 h-4 text-primary" /> Instant Settlements
               </div>
               <div className="flex items-center gap-2">
-                <ShieldCheck className="w-4 h-4 text-primary" /> Verified Beneficiaries
+                <ShieldCheck className="w-4 h-4 text-primary" /> Verified
+                Beneficiaries
               </div>
               <div className="flex items-center gap-2">
                 <Heart className="w-4 h-4 text-primary" /> 100% Direct Impact

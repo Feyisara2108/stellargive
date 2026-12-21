@@ -11,6 +11,8 @@ type AddressLinkProps = {
   address: string;
   network?: "testnet" | "public";
   className?: string;
+  name?: string;
+  resolvedName?: string;
 };
 
 export function AddressLink({ address, network, className }: AddressLinkProps) {

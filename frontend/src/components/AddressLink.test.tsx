@@ -224,3 +224,13 @@ describe("AddressLink — copy interaction", () => {
     expect(document.querySelector(".my-custom-class")).not.toBeNull();
   });
 });
+
+  it("uses the full address and announces the new tab", () => {
+    render(<AddressLink address="GABC1234567890WXYZ" />);
+
+    expect(
+      screen.getByRole("link", {
+        name: /view account GABC1234567890WXYZ on StellarExpert \(opens in a new tab\)/i,
+      }),
+    ).toBeInTheDocument();
+  });
