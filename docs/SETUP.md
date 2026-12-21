@@ -6,8 +6,9 @@ Welcome to the StellarGive project! This comprehensive guide provides step-by-st
 
 This guide will walk you through installing the necessary tools to contribute to StellarGive. You will set up:
 - **Rust and Cargo**: For compiling Soroban smart contracts.
-- **Soroban CLI**: For interacting with the Stellar network and deploying contracts.
-- **Node.js and npm**: For running the Next.js frontend application.
+- **Stellar CLI**: For interacting with the Stellar network and deploying contracts.
+- **Node.js 22 LTS and npm**: For running the Next.js frontend application. The required
+  version is pinned in `frontend/.nvmrc` (and `engines.node` in `frontend/package.json`).
 - **Git**: For version control.
 
 **Estimated setup time:** 15-30 minutes.
@@ -38,14 +39,14 @@ On macOS, we recommend using [Homebrew](https://brew.sh/) to manage packages.
    ```bash
    brew install rust
    ```
-4. **Install Soroban CLI**:
+4. **Install Stellar CLI**:
    ```bash
    brew install stellar-cli
    ```
-   *(Note: The `stellar-cli` package provides the `soroban` commands.)*
+   *(Note: The `stellar-cli` package installs the `stellar` binary only; there is no separate `soroban` command.)*
 5. **Install Node.js**:
    ```bash
-   brew install node
+   brew install node@22
    ```
 
 After installation, reload your shell to ensure your `PATH` is updated:
@@ -68,13 +69,13 @@ These instructions are primarily for Ubuntu/Debian-based distributions. Other di
    curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
    source "$HOME/.cargo/env"
    ```
-3. **Install Soroban CLI**:
+3. **Install Stellar CLI**:
    ```bash
    cargo install --locked stellar-cli --features opt
    ```
 4. **Install Node.js** (via NodeSource for a recent version):
    ```bash
-   curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
+   curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
    sudo apt install -y nodejs
    ```
 
@@ -84,7 +85,7 @@ Verify your environment by running `source ~/.bashrc` (or your shell's config fi
 
 **IMPORTANT**: We strongly recommend using **WSL2 (Windows Subsystem for Linux)** as your primary development environment. 
 
-**Why WSL2?** The Soroban toolchain and Rust ecosystem work significantly more reliably in Linux environments. Using WSL2 avoids complex `PATH` issues, compilation errors with `node-gyp`, and toolchain compatibility problems often encountered on native Windows.
+**Why WSL2?** The Stellar/Soroban toolchain and Rust ecosystem work significantly more reliably in Linux environments. Using WSL2 avoids complex `PATH` issues, compilation errors with `node-gyp`, and toolchain compatibility problems often encountered on native Windows.
 
 ### Recommended Path: WSL2 (Ubuntu)
 
@@ -104,7 +105,7 @@ If you must use native Windows, you can use [Chocolatey](https://chocolatey.org/
 ```powershell
 choco install git
 choco install rust
-choco install nodejs
+choco install nodejs-lts
 cargo install --locked stellar-cli --features opt
 ```
 *Note: You may need to install the Visual Studio C++ Build Tools for Rust compilation to work on native Windows.*
@@ -116,8 +117,8 @@ Verify that all tools are successfully installed on your system by running the f
 ```bash
 rustc --version     # Expected: Output showing the Rust compiler version
 cargo --version     # Expected: Output showing the Cargo package manager version
-soroban --version   # Expected: Output showing the Soroban CLI version
-node --version      # Expected: Output showing Node.js version (e.g., v20.x)
+stellar --version    # Expected: Output showing the Stellar CLI version
+node --version      # Expected: Output showing Node.js version (v22.x — see `frontend/.nvmrc`)
 npm --version       # Expected: Output showing npm version
 git --version       # Expected: Output showing Git version
 ```
@@ -158,36 +159,35 @@ The project uses `npm` for the frontend and `cargo` for the smart contracts.
 
 The frontend relies on specific environment variables to connect to the contract and network.
 
-1. Create the base `.env` file:
+1. If using Docker or local services, create the root `.env` file:
    ```bash
    cp .env.example .env
    ```
+   The root `.env.example` contains Docker and local service settings.
 2. Create the frontend `.env.local` file:
    ```bash
-   cp .env.example frontend/.env.local
+   cp frontend/.env.example frontend/.env.local
    ```
-3. Append the testnet contract address to your local frontend config:
-   ```bash
-   echo "NEXT_PUBLIC_CONTRACT_ADDRESS=CB6HVHRQYILGNKW7RBB66BC6TDBIEWADOA2YUUV4I22RXRLA6DY6OAKT" >> frontend/.env.local
-   ```
+   The frontend example provides the testnet contract ID, Soroban RPC URL, and
+   network passphrase.
 
-*Note: Never commit your actual `.env` files. The `.env.example` file contains safe, public placeholders or testnet values.*
+*Note: Never commit your actual `.env` files. The example files contain safe,
+public placeholders or testnet values.*
 
 ## 10. Testnet Setup
 
 To deploy or interact with contracts on the testnet, you need an account and test network tokens.
 
-1. **Generate a Soroban testnet key**:
+1. **Generate and fund a testnet key** with the repository script (it creates the key alias and funds it through Friendbot):
    ```bash
-   soroban keys generate --global test-key --network testnet
+   ./scripts/fund-testnet.sh --alias test-key
    ```
-2. **Retrieve your public address**:
+   *Expected result: the script prints the funded public key, starting with 'G' (e.g., `GB...`).*
+2. **Retrieve your public address** at any time:
    ```bash
-   soroban keys address test-key
+   stellar keys address test-key
    ```
-   *Expected result: A Stellar public key starting with 'G' (e.g., `GB...`)*
-3. **Fund your account using friendbot**:
-   Replace `YOUR_PUBLIC_KEY` with the output from the previous step.
+3. **Fallback — fund manually with Friendbot** if the script is unavailable. Replace `YOUR_PUBLIC_KEY` with the output of the previous step:
    ```bash
    curl -X POST "https://friendbot.stellar.org?addr=YOUR_PUBLIC_KEY"
    ```
@@ -202,15 +202,14 @@ Only use the commands currently supported by the repository.
 # Change to contract directory
 cd contracts/stellar-give
 
-# Format and lint
+# Format, lint and test
 cargo fmt --check
-cargo clippy -- -D warnings
-
-# Run tests
+cargo clippy --all-targets -- -D warnings
 cargo test
 
-# Build WASM
-cargo build --release --target wasm32-unknown-unknown
+# Build WASM and enforce the size budget (from the repository root)
+cd ../..
+bash scripts/build-contract.sh
 ```
 
 **Frontend Operations**:
@@ -232,14 +231,14 @@ npm run build
 
 | Error | Cause | Solution |
 |---|---|---|
-| `soroban: command not found` | The CLI is not installed or not in PATH | Check installation. On Linux/Mac, ensure `~/.cargo/bin` is in your PATH. On Mac, check if `brew link stellar-cli` is needed. |
+| `stellar: command not found` | The CLI is not installed or not in PATH | Check installation. Current releases install only the `stellar` binary, so replace any old `soroban` command with `stellar`. On Linux/Mac, ensure `~/.cargo/bin` is in your PATH. On Mac, check if `brew link stellar-cli` is needed. |
 | `cargo: command not found` | Rust is not installed or not in PATH | Install Rust via Rustup/Homebrew and restart your terminal. |
 | `permission denied` | Missing execution rights on scripts/folders | Run `chmod +x <filename>` for scripts, or check directory ownership. |
 | PATH issues | Shell doesn't know where tools are located | Add `export PATH="$HOME/.cargo/bin:$PATH"` to your `~/.bashrc` or `~/.zshrc` and reload. |
 | `node-gyp` issues | Missing build tools for Node.js modules | On Linux, install `build-essential`. On Windows, stick to WSL2 or install Windows Build Tools. |
 | WSL networking issues | Port forwarding failing between Windows and WSL | Run `wsl --shutdown` and restart your terminal. Ensure the dev server binds to `0.0.0.0` if necessary. |
-| `npm install` failures | Incompatible Node.js version or network issue | Ensure you are on Node v20.x or higher. Clear cache with `npm cache clean --force` and retry. Use `npm ci` instead of `npm install`. |
-| Rust target missing / wasm32 target issues | Missing WASM toolchain | Run `rustup target add wasm32-unknown-unknown` to install the target. |
+| `npm install` failures | Incompatible Node.js version or network issue | Ensure you are on Node v22.x (`nvm use` in `frontend/`). Clear cache with `npm cache clean --force` and retry. Use `npm ci` instead of `npm install`. |
+| Rust target missing / wasm32v1-none target issues | Missing WASM toolchain | Run `rustup target add wasm32v1-none` to install the target. |
 
 ## 13. Common Contributor Workflow
 
@@ -259,8 +258,12 @@ When you're ready to make a contribution:
 3. **Make your changes** in your code editor.
 4. **Run formatting, linting, and tests** locally:
    ```bash
-   cd contracts/stellar-give && cargo test && cargo clippy
-   cd ../../frontend && npm run lint
+   cd contracts/stellar-give
+   cargo fmt --check
+   cargo clippy --all-targets -- -D warnings
+   cargo test
+   cd ../.. && bash scripts/build-contract.sh
+   cd frontend && npm run lint
    ```
 5. **Commit your changes** with a clear message:
    ```bash
@@ -282,3 +285,14 @@ To ensure a smooth developer experience, we recommend using:
   - `esbenp.prettier-vscode` (Prettier for code formatting)
   - `vadimcn.vscode-lldb` (CodeLLDB for Rust debugging)
   - `eamodio.gitlens` (GitLens for in-editor git blame and history)
+
+## Docker Compose local stack (#1121)
+
+```bash
+docker compose up
+```
+
+- Stellar quickstart uses `stellar/quickstart:testing` with `--local` (its default protocol matches soroban-sdk 27). The old `soroban-dev` tag is from 2024 and only supports protocol 20.
+- Soroban RPC is exposed at `http://localhost:8000/rpc`.
+- The frontend container is wired to that RPC URL and the standalone network passphrase via `NEXT_PUBLIC_SOROBAN_RPC_URL` / `NEXT_PUBLIC_NETWORK_PASSPHRASE`.
+- Build contracts for `wasm32v1-none` (same target as CI): `./scripts/build-contract.sh`.

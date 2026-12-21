@@ -1,0 +1,46 @@
+name: Contract Checks
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
+        with:
+          components: clippy, rustfmt
+          targets: wasm32v1-none
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            contracts/stellar-give
+            contracts/upgrade-fixture
+
+      - name: Format check
+        working-directory: contracts/stellar-give
+        run: cargo fmt --check
+
+      - name: Clippy
+        working-directory: contracts/stellar-give
+        run: cargo clippy -- -D warnings
+
+      # Rebuild the upgrade-test WASM from source so CI never relies on a stale
+      # committed binary (tests/fixtures/upgrade_fixture.wasm).
+      - name: Build upgrade fixture
+        working-directory: contracts/stellar-give
+        run: make fixture
+
+      - name: Test
+        working-directory: contracts/stellar-give
+        run: cargo test --locked

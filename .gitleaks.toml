@@ -1,0 +1,83 @@
+title = "Gitleaks config for stellarGive"
+
+[allowlist]
+  description = "Global allowlist"
+  # Baseline reviewed 2026-07-25 — every path below is a false-positive
+  # source, not a place real secrets are expected to live. Re-justify (or
+  # remove) an entry here whenever it's touched.
+  paths = [
+    # Documented example env file — values are placeholders, never real credentials.
+    '''frontend/.env\.example$''',
+    # This config's own regexes resemble secret patterns to a scanner.
+    '''\.gitleaks\.toml$''',
+    # Lockfile can contain resolved tarball URLs with auth-looking substrings; no real secrets are ever committed here.
+    '''package-lock\.json$''',
+    # Rust lockfile; same false-positive shape as package-lock.json.
+    '''Cargo\.lock$''',
+    # Auto-generated release notes; may reference commit hashes/PR links that superficially match secret regexes.
+    '''CHANGELOG\.md$''',
+    # CI validation fixtures — deliberately-planted fake secrets used only to verify rule detection.
+    '''\.github/gitleaks-test-fixtures/''',
+  ]
+
+[[rules]]
+  id = "stellar-secret-key"
+  description = "Stellar secret key (starts with S)"
+  regex = '''S[0-9A-Z]{55}'''
+  tags = ["key", "stellar"]
+
+[[rules]]
+  id = "generic-api-key"
+  description = "Generic API key"
+  regex = '''(?i)(?:api[_-]?key|apikey)\s*[:=]\s*['\"]?([A-Za-z0-9\-_]{20,})['\"]?'''
+  tags = ["key", "generic"]
+
+[[rules]]
+  id = "generic-secret"
+  description = "Generic secret value"
+  regex = '''(?i)(?:secret|private[_-]?key|token)\s*[:=]\s*['\"]?([A-Za-z0-9\-_\.]{20,})['\"]?'''
+  tags = ["secret", "generic"]
+  [rules.allowlist]
+    # Values matching these words are documentation/placeholder text
+    # (e.g. `.env.example`, code comments), not real secrets.
+    description = "Allow example/placeholder values"
+    regexes = [
+      '''(?i)example''',
+      '''(?i)test''',
+      '''(?i)placeholder''',
+      '''(?i)xxx''',
+      '''(?i)your[-_]?key''',
+      '''(?i)fill[-_]?in''',
+      # Code references, not values: property access such as `values.acceptedToken`
+      # or `process.env.SENTRY_AUTH_TOKEN`. Segments are capped at 30 chars so
+      # dotted secrets like JWTs (36+ char segments) are still reported.
+      '''^[A-Za-z_][A-Za-z0-9_]{0,29}(\.[A-Za-z_][A-Za-z0-9_]{0,29})+$''',
+      # SCREAMING_SNAKE constant references such as `NATIVE_XLM_CONTRACT_ID`.
+      # (?-i) is required: gitleaks matches allowlists case-insensitively, which
+      # would otherwise also allow prefixed tokens like `ghp_...` or `sk_live_...`.
+      '''(?-i)^[A-Z][A-Z0-9]{0,19}(_[A-Z0-9]{1,20})+$''',
+      # Public Stellar account (G...) and contract (C...) addresses; secret keys
+      # start with S and are caught by the stellar-secret-key rule.
+      '''(?-i)^[GC][A-Z2-7]{55}$''',
+      # Code reference in the integration helpers: `acceptedToken:
+      # nativeTokenContractId()` was matched as a generic secret. This is a
+      # function name, not a credential.
+      '''^nativeTokenContractId$''',
+      # Leaderboard helpers: `selectedToken = pickLeaderboardToken(...)` and
+      # `byToken = aggregateDonorsByToken(...)` matched as generic secrets
+      # (a name ending in `Token`, then `=`, then a long identifier). These are
+      # function names, not credentials.
+      '''^(pickLeaderboardToken|aggregateDonorsByToken)$''',
+    ]
+
+[[rules]]
+  id = "aws-access-key"
+  description = "AWS Access Key"
+  regex = '''AKIA[0-9A-Z]{16}'''
+  tags = ["key", "aws"]
+
+[[rules]]
+  id = "private-key"
+  description = "Private key block"
+  regex = '''-----BEGIN (RSA |EC |DSA )?PRIVATE KEY-----'''
+  tags = ["key", "private"]

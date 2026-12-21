@@ -1,0 +1,219 @@
+name: Performance
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "frontend/**"
+  pull_request:
+    branches: [main]
+    paths:
+      - "frontend/**"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  bundle-analysis:
+    name: Bundle Analysis
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Node.js and install dependencies
+        uses: ./.github/actions/setup-node
+
+      # `npm run analyze` is a webpack build with ANALYZE=true: it writes the
+      # analyzer reports and fails if a JS budget in next.config.mjs is exceeded
+      # (Turbopack builds skip both).
+      - name: Build with bundle analyzer
+        working-directory: frontend
+        run: npm run analyze
+        env:
+          NEXT_PUBLIC_USE_MOCK_WALLET: "true"
+          NEXT_PUBLIC_CONTRACT_ID: "CB6HVHRQYILGNKW7RBB66BC6TDBIEWADOA2YUUV4I22RXRLA6DY6OAKT"
+          NEXT_PUBLIC_SOROBAN_RPC_URL: "https://soroban-testnet.stellar.org"
+          NEXT_PUBLIC_NETWORK_PASSPHRASE: "Test SDF Network ; September 2015"
+          # Disable Sentry upload in performance CI to keep it fast
+          SENTRY_AUTH_TOKEN: ""
+
+      # Sum of every emitted JS chunk (first-load and lazy). Raised from 3.25 MB on
+      # 2026-12-15: the last Wave's features took the total to 3.71 MB. 4 MB leaves
+      # ~8% headroom; tighten again once the Wave's bundle-size issues land.
+      - name: Enforce JS bundle size budget (4 MB)
+        working-directory: frontend
+        run: |
+          TOTAL=$(find .next/static/chunks -name '*.js' ! -name '*.map' \
+            -exec wc -c {} + 2>/dev/null | awk '/total/{print $1}' || echo 0)
+          echo "Total JS bundle size: $TOTAL bytes"
+          BUDGET=4194304  # 4 MB in bytes
+          if [ "$TOTAL" -gt "$BUDGET" ]; then
+            echo "::error::JS bundle size ${TOTAL}B exceeds budget of ${BUDGET}B (4 MB)."
+            exit 1
+          fi
+          echo "✅ JS bundle size ${TOTAL}B is within the ${BUDGET}B budget."
+
+      # Report-only: first-load JS per route (what each page loads before hydration).
+      - name: Report first-load JS per route
+        working-directory: frontend
+        continue-on-error: true
+        run: npm run analyze:routes
+
+      # Persist bundle stats for trend tracking across runs
+      - name: Upload bundle stats artifact
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: bundle-stats-${{ github.sha }}
+          path: |
+            frontend/.next/analyze/
+          retention-days: 30
+          if-no-files-found: warn
+
+      # Post bundle size summary as a PR comment
+      - name: Generate bundle size report
+        if: github.event_name == 'pull_request'
+        working-directory: frontend
+        id: bundle-report
+        run: |
+          TOTAL=$(find .next/static/chunks -name '*.js' ! -name '*.map' \
+            -exec wc -c {} + 2>/dev/null | awk '/total/{print $1}' || echo 0)
+          TOTAL_KB=$(echo "scale=1; $TOTAL / 1024" | bc)
+          echo "total_kb=$TOTAL_KB" >> "$GITHUB_OUTPUT"
+
+          # List top 10 largest chunks
+          TOP=$(find .next/static/chunks -name '*.js' ! -name '*.map' \
+            -exec wc -c {} + 2>/dev/null \
+            | sort -rn | head -10 \
+            | awk '{kb=int($1/1024); printf "| %-60s | %6d KB |\n", $2, kb}' || true)
+
+          echo "top_chunks<<EOF" >> "$GITHUB_OUTPUT"
+          echo "$TOP" >> "$GITHUB_OUTPUT"
+          echo "EOF" >> "$GITHUB_OUTPUT"
+
+      - name: Post bundle size comment
+        if: github.event_name == 'pull_request' && github.event.pull_request != null
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        continue-on-error: true
+        with:
+          script: |
+            const totalKb = '${{ steps.bundle-report.outputs.total_kb }}';
+            const topChunks = `${{ steps.bundle-report.outputs.top_chunks }}`;
+            const budget = 4096; // KB; matches the enforced 4 MB total above
+            const status = parseFloat(totalKb) <= budget ? '✅' : '❌';
+            const body = [
+              `## ${status} Bundle Size Report`,
+              '',
+              `**Total JS size:** ${totalKb} KB (budget: ${budget} KB)`,
+              '',
+              '### Top 10 largest JS chunks',
+              '| Chunk | Size |',
+              '|-------|------|',
+              topChunks,
+              '',
+              `_Commit: ${{ github.sha }}_`,
+            ].join('\n');
+
+            const { data: comments } = await github.rest.issues.listComments({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+            });
+
+            const existing = comments.find(c =>
+              c.user.login === 'github-actions[bot]' &&
+              c.body.includes('Bundle Size Report')
+            );
+
+            if (existing) {
+              await github.rest.issues.updateComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                comment_id: existing.id,
+                body,
+              });
+            } else {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: context.issue.number,
+                body,
+              });
+            }
+
+  lighthouse:
+    name: Lighthouse CI
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Node.js and install dependencies
+        uses: ./.github/actions/setup-node
+
+      - name: Build Next.js (standalone)
+        working-directory: frontend
+        run: npm run build
+        env:
+          NEXT_PUBLIC_USE_MOCK_WALLET: "true"
+          NEXT_PUBLIC_CONTRACT_ID: "CB6HVHRQYILGNKW7RBB66BC6TDBIEWADOA2YUUV4I22RXRLA6DY6OAKT"
+          NEXT_PUBLIC_SOROBAN_RPC_URL: "https://soroban-testnet.stellar.org"
+          NEXT_PUBLIC_NETWORK_PASSPHRASE: "Test SDF Network ; September 2015"
+          SENTRY_AUTH_TOKEN: ""
+          # Standalone mode is required — the Lighthouse job starts the app via
+          # .next/standalone/server.js and the copy step below populates it.
+          NEXT_BUILD_TARGET: "docker"
+
+      # Copy static assets into the standalone output so the server can serve them
+      - name: Prepare standalone output
+        working-directory: frontend
+        run: |
+          cp -r .next/static .next/standalone/.next/static
+          cp -r public .next/standalone/public 2>/dev/null || true
+
+      # LHCI posts PR status checks only when LHCI_GITHUB_APP_TOKEN is set.
+      # An empty secret makes the CLI warn / fail status posting; detect it first
+      # so autorun always completes cleanly and artifacts still upload below.
+      - name: Check LHCI_GITHUB_APP_TOKEN
+        id: lhci-token
+        env:
+          LHCI_GITHUB_APP_TOKEN: ${{ secrets.LHCI_GITHUB_APP_TOKEN }}
+        run: |
+          if [ -n "$LHCI_GITHUB_APP_TOKEN" ]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+            echo "LHCI_GITHUB_APP_TOKEN is configured — PR status comments enabled."
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=LHCI PR comments skipped::Repository secret LHCI_GITHUB_APP_TOKEN is not set. Lighthouse still runs and uploads artifacts; automated PR comments are disabled. See CONTRIBUTING.md#lighthouse-ci-pr-comments for setup."
+          fi
+
+      - name: Run Lighthouse CI
+        working-directory: frontend
+        env:
+          # Only forward the secret when present so LHCI does not treat "" as a bad token.
+          LHCI_GITHUB_APP_TOKEN: ${{ steps.lhci-token.outputs.available == 'true' && secrets.LHCI_GITHUB_APP_TOKEN || '' }}
+          PORT: 3000
+        run: |
+          if [ "${{ steps.lhci-token.outputs.available }}" != "true" ]; then
+            unset LHCI_GITHUB_APP_TOKEN
+          fi
+          npx --yes @lhci/cli@0.14.x autorun
+
+      # Always retain the report so reviewers can download results even without the token.
+      - name: Upload Lighthouse results
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: lighthouse-results-${{ github.sha }}
+          path: frontend/.lighthouseci/
+          retention-days: 30
+          if-no-files-found: warn

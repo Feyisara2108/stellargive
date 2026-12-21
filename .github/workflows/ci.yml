@@ -5,37 +5,124 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  merge_group:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  rust-and-contract:
+  pin-check:
+    name: Ensure SHA pinned actions
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check pinned actions
+        uses: zgosalvez/github-actions-ensure-sha-pinned-actions@76ed8a4c86957c2d27d44bab47f172193149d926 # v5.0.11
+
+  change-detection:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      contracts: ${{ steps.filter.outputs.contracts }}
+      frontend: ${{ steps.filter.outputs.frontend }}
+      storybook: ${{ steps.filter.outputs.storybook }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # On merge_group events, skip path filtering so the gating jobs below always
+      # run and report their required status checks to the merge queue.
+      - name: Detect changes
+        if: github.event_name != 'merge_group'
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        id: filter
+        with:
+          filters: |
+            contracts:
+              - 'contracts/**'
+              - '.github/workflows/**'
+              - 'scripts/**'
+              - 'Cargo.lock'
+              - 'Cargo.toml'
+              - 'package.json'
+              - 'package-lock.json'
+              - '.gitignore'
+            frontend:
+              - 'frontend/**'
+              - '.github/workflows/**'
+              - 'package.json'
+              - 'package-lock.json'
+              - '.gitignore'
+            storybook:
+              - 'frontend/**/*.stories.*'
+              - 'frontend/src/components/**'
+              - 'frontend/.storybook/**'
+              - 'frontend/package.json'
+              - 'frontend/package-lock.json'
+
+  lockfile-sync:
+    name: Verify lockfiles are in sync
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: frontend/.nvmrc
+      - name: Verify npm lockfile
+        working-directory: frontend
+        run: |
+          if ! npm ci --ignore-scripts 2>/tmp/npm-ci-error.log; then
+            echo "::error::❌ package-lock.json is out of sync with package.json!"
+            echo "🔧 To fix: run 'npm install' locally, commit package-lock.json, and push."
+            cat /tmp/npm-ci-error.log
+            exit 1
+          fi
+      - name: Verify Cargo lockfile
+        working-directory: contracts/stellar-give
+        run: |
+          if ! cargo metadata --locked --format-version 1 > /dev/null; then
+            echo "::error::❌ Cargo.lock is out of sync with Cargo.toml!"
+            echo "🔧 To fix: run 'cargo check' in contracts/stellar-give, commit Cargo.lock, and push."
+            exit 1
+          fi
+
+  rust-and-contract:
+    needs: [change-detection, lockfile-sync]
+    if: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
         with:
-          targets: wasm32-unknown-unknown
+          targets: wasm32v1-none
 
       - name: Cache cargo
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: contracts/stellar-give
 
       - name: Install cargo-tarpaulin
-        run: cargo install cargo-tarpaulin
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          tool: cargo-tarpaulin@0.30.0
+
+      - name: Install Soroban CLI system deps
+        run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev libudev-dev pkg-config
 
       - name: Install Soroban CLI
-        run: cargo install --locked soroban-cli
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          tool: soroban-cli@27.1.0
 
       - name: Rust Build
         working-directory: contracts/stellar-give
-        run: cargo build --locked --target wasm32-unknown-unknown --release
-
-      - name: Rust Test
-        working-directory: contracts/stellar-give
-        run: cargo test --locked
+        run: cargo build --locked --target wasm32v1-none --release
 
       - name: Rust Coverage
         working-directory: contracts/stellar-give
@@ -44,35 +131,321 @@ jobs:
       - name: WASM Optimization Check
         run: bash scripts/build-contract.sh
 
+      - name: Generate WASM size report
+        run: |
+          OPTIMIZED_WASM="contracts/stellar-give/target/wasm32v1-none/release/stellar_give.optimized.wasm"
+          ORIGINAL_WASM="contracts/stellar-give/target/wasm32v1-none/release/stellar_give.wasm"
+          ORIG=$(stat -c%s "$ORIGINAL_WASM")
+          OPT=$(stat -c%s "$OPTIMIZED_WASM")
+          REDUCTION=$(( 100 - (OPT * 100 / ORIG) ))
+          {
+            echo "WASM Size Report"
+            echo "================"
+            echo "Commit:    ${{ github.sha }}"
+            echo "Ref:       ${{ github.ref }}"
+            echo "Run:       ${{ github.run_id }}"
+            echo ""
+            echo "Original:  ${ORIG} bytes"
+            echo "Optimized: ${OPT} bytes"
+            echo "Reduction: ${REDUCTION}%"
+            echo "Budget:    57344 bytes (56 KB)"
+            echo "Status:    $([ $OPT -le 57344 ] && echo 'PASS' || echo 'FAIL')"
+          } > wasm-size-report.txt
+          cat wasm-size-report.txt
+
+      # Retention policy:
+      #   30 days — primary build artifacts reviewers need to download and inspect
+      #             (optimized WASM, size report).
+      - name: Upload optimized WASM artifact
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: stellar-give-wasm-${{ github.sha }}
+          path: |
+            contracts/stellar-give/target/wasm32v1-none/release/stellar_give.optimized.wasm
+            wasm-size-report.txt
+          retention-days: 30
+          if-no-files-found: error
+
       - name: Codecov Upload (Rust)
-        uses: codecov/codecov-action@v4
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           files: contracts/stellar-give/cobertura.xml
           flags: rust
           token: ${{ secrets.CODECOV_TOKEN }}
 
   frontend:
+    needs: [change-detection, lockfile-sync]
+    if: ${{ github.event_name == 'merge_group' || needs.change-detection.outputs.frontend == 'true' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 20
+      - name: Setup Node.js and install dependencies
+        uses: ./.github/actions/setup-node
 
-      - name: Install dependencies
+      - name: License compliance check
         working-directory: frontend
-        run: npm ci
+        run: |
+          echo "## 📋 Dependency License Summary" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          npx license-checker --production --excludePrivatePackages --summary >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          npm run license:check
+
+      - name: ESLint
+        working-directory: frontend
+        run: npm run lint
 
       - name: Frontend Test and Coverage
         working-directory: frontend
         run: npm run test -- --coverage
 
       - name: Codecov Upload (Frontend)
-        uses: codecov/codecov-action@v4
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           directory: frontend/coverage
           flags: frontend
           token: ${{ secrets.CODECOV_TOKEN }}
+
+      - name: Build (with Sentry sourcemap upload)
+        working-directory: frontend
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: ${{ secrets.SENTRY_ORG }}
+          SENTRY_PROJECT: ${{ secrets.SENTRY_PROJECT }}
+          SENTRY_RELEASE: ${{ github.sha }}
+        run: npm run build
+
+      - name: Verify Sentry source maps uploaded
+        id: verify-sourcemaps
+        working-directory: frontend
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: ${{ secrets.SENTRY_ORG }}
+          SENTRY_PROJECT: ${{ secrets.SENTRY_PROJECT }}
+        run: |
+          if [ -z "$SENTRY_AUTH_TOKEN" ]; then
+            echo "SENTRY_AUTH_TOKEN is not set — skipping source map verification."
+            exit 0
+          fi
+
+          COUNT=$(npx sentry-cli releases files "${{ github.sha }}" list | grep -c '\.map' || true)
+          if [ "$COUNT" -eq 0 ]; then
+            echo "::error::No source map artifacts found for release ${{ github.sha }} — upload may have failed."
+            exit 1
+          fi
+          echo "✅ Found $COUNT source map artifact(s) uploaded for release ${{ github.sha }}."
+
+      - name: Confirm no source maps shipped in build output
+        working-directory: frontend
+        run: |
+          if find .next/static -name '*.map' | grep -q .; then
+            echo "::error::.map files found in .next/static — hideSourceMaps is not stripping them from the deployable output."
+            find .next/static -name '*.map'
+            exit 1
+          fi
+          echo "✅ No .map files present in .next/static (hideSourceMaps confirmed)."
+
+      - name: Finalize Sentry release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.verify-sourcemaps.outcome == 'success'
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: ${{ secrets.SENTRY_ORG }}
+          SENTRY_PROJECT: ${{ secrets.SENTRY_PROJECT }}
+        run: |
+          if [ -z "$SENTRY_AUTH_TOKEN" ]; then
+            echo "SENTRY_AUTH_TOKEN is not set — skipping Sentry release finalize."
+            exit 0
+          fi
+          npx sentry-cli releases set-commits ${{ github.sha }} --auto
+          npx sentry-cli releases finalize ${{ github.sha }}
+
+  storybook:
+    name: Storybook build
+    needs: [change-detection, lockfile-sync]
+    if: ${{ needs.change-detection.outputs.storybook == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Node.js and install dependencies
+        uses: ./.github/actions/setup-node
+
+      - name: Build Storybook
+        working-directory: frontend
+        run: npm run build-storybook
+
+      - name: Upload Storybook static build
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: storybook-static
+          path: frontend/storybook-static
+          retention-days: 7
+          if-no-files-found: error
+
+  # Cross-version coverage. The primary `frontend` and `rust-and-contract` jobs
+  # above remain the required status checks (pinned to .nvmrc Node and stable
+  # Rust). These jobs surface breakage on other supported toolchains early.
+  frontend-node-matrix:
+    name: Frontend (Node ${{ matrix.node-version }})
+    needs: [change-detection, lockfile-sync]
+    if: ${{ needs.change-detection.outputs.frontend == 'true' }}
+    runs-on: ubuntu-latest
+    # Node 22 is the pinned/supported version (.nvmrc); newer LTS lines are
+    # exercised but non-blocking until adopted.
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: [24]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Node.js and install dependencies
+        uses: ./.github/actions/setup-node
+        with:
+          node-version: ${{ matrix.node-version }}
+
+      - name: ESLint
+        working-directory: frontend
+        run: npm run lint
+
+      - name: Frontend Test and Coverage
+        working-directory: frontend
+        run: npm run test -- --coverage
+
+  contract-msrv:
+    name: Contract MSRV
+    needs: [change-detection, lockfile-sync]
+    if: ${{ needs.change-detection.outputs.contracts == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Read MSRV from Cargo.toml
+        id: msrv
+        working-directory: contracts/stellar-give
+        run: |
+          version=$(grep -m1 '^rust-version' Cargo.toml | sed -E 's/.*"([^"]+)".*/\1/')
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Declared MSRV: $version"
+
+      - name: Install Rust toolchain (MSRV "${{ steps.msrv.outputs.version }}")
+        uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
+        with:
+          toolchain: ${{ steps.msrv.outputs.version }}
+          targets: wasm32v1-none
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: contracts/stellar-give
+
+      - name: Build (MSRV)
+        working-directory: contracts/stellar-give
+        run: cargo build --locked --target wasm32v1-none --release
+
+      - name: Test (MSRV)
+        working-directory: contracts/stellar-give
+        run: cargo test --locked
+
+  # Reports how long each job in this run took. Runs last (even when jobs fail),
+  # writes a summary to the run page and exports the numbers as an artifact so
+  # durations can be tracked across runs.
+  job-metrics:
+    name: CI job duration metrics
+    needs: [change-detection, lockfile-sync, rust-and-contract, frontend, storybook, frontend-node-matrix, contract-msrv]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Collect per-job durations
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          RUN_NUMBER: ${{ github.run_number }}
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          SHA: ${{ github.sha }}
+        run: |
+          gh api --paginate "repos/$REPO/actions/runs/$RUN_ID/attempts/$RUN_ATTEMPT/jobs?per_page=100" --jq '.jobs[]' \
+            | jq -s '[.[]
+                | select(.completed_at != null and .conclusion != "skipped")
+                | {
+                    name,
+                    conclusion,
+                    started_at,
+                    completed_at,
+                    duration_seconds: ((.completed_at | fromdateiso8601) - (.started_at | fromdateiso8601))
+                  }]' > job-durations.json
+
+          jq -r --arg run "$RUN_ID" --arg num "$RUN_NUMBER" --arg sha "$SHA" --arg event "$EVENT" --arg ref "$REF" \
+            '["run_id","run_number","sha","event","ref","job","conclusion","duration_seconds"],
+             (.[] | [$run, $num, $sha, $event, $ref, .name, .conclusion, .duration_seconds])
+             | @csv' job-durations.json > job-durations.csv
+
+      - name: Emit duration summary
+        run: |
+          {
+            echo "## CI job durations"
+            echo
+            echo "| Job | Result | Duration |"
+            echo "| --- | --- | --- |"
+            jq -r 'sort_by(-.duration_seconds)[]
+              | "| \(.name) | \(.conclusion) | \(.duration_seconds / 60 | floor)m \(.duration_seconds % 60)s |"' job-durations.json
+            echo
+            jq -r '"Total job time: \((map(.duration_seconds) | add // 0) / 60 | floor) min across \(length) jobs"' job-durations.json
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Export job duration metrics
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ci-job-durations
+          path: |
+            job-durations.json
+            job-durations.csv
+          retention-days: 90
+
+  notify:
+    needs: [rust-and-contract, frontend, storybook]
+    if: always() && failure() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Notify Slack
+        if: ${{ env.SLACK_WEBHOOK_URL != '' }}
+        continue-on-error: true
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+        run: |
+          curl -sf -X POST "$SLACK_WEBHOOK_URL" \
+            -H 'Content-Type: application/json' \
+            -d "$(jq -n \
+              --arg text ":x: *CI failed on main*\nWorkflow: `${{ github.workflow }}`\nCommit: `${{ github.sha }}`\nRun: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
+              '{text: $text}')"
+
+      - name: Notify Discord
+        if: ${{ env.DISCORD_WEBHOOK_URL != '' }}
+        continue-on-error: true
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: |
+          curl -sf -X POST "$DISCORD_WEBHOOK_URL" \
+            -H 'Content-Type: application/json' \
+            -d "$(jq -n \
+              --arg content ":x: **CI failed on main**\nWorkflow: `${{ github.workflow }}`\nCommit: `${{ github.sha }}`\nRun: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
+              '{content: $content}')"

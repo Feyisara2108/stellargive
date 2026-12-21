@@ -1,9 +1,21 @@
 name: RPC Health Monitor
 
-# Pings the Soroban RPC node every 5 minutes and fails (alerting) if it is
-# unreachable or unhealthy. Configure repo secrets to override defaults:
-#   SOROBAN_RPC_URL    – RPC endpoint to monitor (defaults to public testnet)
-#   SLACK_WEBHOOK_URL  – optional Slack incoming webhook for alerts
+# Pings the Soroban RPC node every 5 minutes.
+#
+# On failure:  opens (or updates) a GitHub tracking issue and posts a
+#              Slack / Discord webhook alert.
+# On recovery: closes the tracking issue automatically.
+#
+# Required repo secrets / vars (Settings → Secrets / Variables → Actions):
+#   SOROBAN_RPC_URL           Primary RPC endpoint (defaults to public testnet)
+#   SOROBAN_RPC_FALLBACK_URL  Optional backup endpoint
+#   SOROBAN_RPC_URLS          Optional comma-separated list (overrides the two above)
+#   SLACK_WEBHOOK_URL         Slack incoming-webhook URL   (optional)
+#   DISCORD_WEBHOOK_URL       Discord incoming-webhook URL (optional)
+#
+# The GITHUB_TOKEN secret is automatically provided — no extra configuration
+# needed for the issue-tracking feature.
+
 on:
   schedule:
     - cron: "*/5 * * * *"
@@ -12,13 +24,107 @@ on:
 jobs:
   health-check:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Grant write access so the job can open/close tracking issues
+    permissions:
+      issues: write
+      contents: read
+
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
-          node-version: "20"
+          node-version-file: frontend/.nvmrc
+
       - name: Ping Soroban RPC
+        id: rpc
+        continue-on-error: true
         env:
           SOROBAN_RPC_URL: ${{ secrets.SOROBAN_RPC_URL }}
+          SOROBAN_RPC_FALLBACK_URL: ${{ secrets.SOROBAN_RPC_FALLBACK_URL }}
+          SOROBAN_RPC_URLS: ${{ secrets.SOROBAN_RPC_URLS }}
+          RPC_TIMEOUT_MS: ${{ vars.RPC_TIMEOUT_MS || '10000' }}
+          # Transient blips must not open an outage issue: try each endpoint
+          # three times with exponential backoff before the job fails.
+          RPC_PROBE_ATTEMPTS: ${{ vars.RPC_PROBE_ATTEMPTS || '3' }}
+          RPC_RETRY_BASE_MS: ${{ vars.RPC_RETRY_BASE_MS || '1000' }}
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
         run: node scripts/monitor-rpc.js
+
+      # ── On failure: open / update a GitHub tracking issue ───────────────────
+      - name: Open or update outage tracking issue
+        if: steps.rpc.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          RPC_URL: ${{ secrets.SOROBAN_RPC_URL || 'https://soroban-testnet.stellar.org' }}
+        run: |
+          TITLE="🚨 RPC Outage Detected: $RPC_URL"
+          LABEL="rpc-outage"
+
+          # Ensure the label exists (idempotent)
+          gh label create "$LABEL" --color "d93f0b" --description "Soroban RPC health alert" \
+            --repo "$REPO" 2>/dev/null || true
+
+          # Find an open issue with the same title to avoid duplicates
+          EXISTING=$(gh issue list \
+            --repo "$REPO" \
+            --state open \
+            --label "$LABEL" \
+            --search "\"$TITLE\" in:title" \
+            --json number \
+            --jq '.[0].number // empty')
+
+          if [ -n "$EXISTING" ]; then
+            echo "ℹ️ Outage issue #$EXISTING already open — adding a comment."
+            gh issue comment "$EXISTING" \
+              --repo "$REPO" \
+              --body "⏰ Still unhealthy as of $(date -u '+%Y-%m-%d %H:%M UTC')."
+          else
+            echo "Creating new outage tracking issue…"
+            BODY=$(printf '## Soroban RPC Outage\n\n**Endpoint:** %s\n**Detected at:** %s\n**Triggered by:** [workflow run](%s/%s/actions/runs/%s)\n\n### What this means\nThe scheduled RPC health check could not reach the primary endpoint (and any configured fallbacks) or received an unhealthy status.\n\n### Next steps\n1. Check the [Stellar status page](https://status.stellar.org/) for known incidents.\n2. Verify `SOROBAN_RPC_URL` / `SOROBAN_RPC_FALLBACK_URL` (or `SOROBAN_RPC_URLS`) in repo secrets point to healthy endpoints.\n3. Switch traffic to a backup RPC node until the primary recovers.\n\n---\n_This issue is managed automatically. It will be closed when the RPC recovers._' \
+              "$RPC_URL" "$(date -u '+%Y-%m-%d %H:%M UTC')" "${{ github.server_url }}" "${{ github.repository }}" "${{ github.run_id }}")
+            gh issue create \
+              --repo "$REPO" \
+              --title "$TITLE" \
+              --label "$LABEL" \
+              --body "$BODY"
+          fi
+
+      # ── On recovery: close any open tracking issue ───────────────────────────
+      - name: Close outage tracking issue on recovery
+        if: steps.rpc.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          RPC_URL: ${{ secrets.SOROBAN_RPC_URL || 'https://soroban-testnet.stellar.org' }}
+        run: |
+          TITLE="🚨 RPC Outage Detected: $RPC_URL"
+          LABEL="rpc-outage"
+
+          EXISTING=$(gh issue list \
+            --repo "$REPO" \
+            --state open \
+            --label "$LABEL" \
+            --search "\"$TITLE\" in:title" \
+            --json number \
+            --jq '.[0].number // empty')
+
+          if [ -n "$EXISTING" ]; then
+            echo "✅ RPC recovered — closing issue #$EXISTING"
+            gh issue comment "$EXISTING" \
+              --repo "$REPO" \
+              --body "✅ RPC is healthy again as of $(date -u '+%Y-%m-%d %H:%M UTC'). Closing."
+            gh issue close "$EXISTING" --repo "$REPO"
+          else
+            echo "No open outage issue found — nothing to close."
+          fi
+
+      # ── Fail the workflow if the health check failed ─────────────────────────
+      - name: Propagate RPC failure
+        if: steps.rpc.outcome == 'failure'
+        run: |
+          echo "❌ RPC health check failed — see steps above for details."
+          exit 1

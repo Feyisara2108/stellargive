@@ -1,7 +1,11 @@
-export default function CreateCampaign() {
-  return (
-    <div className="p-8">
-      <h1 className="text-2xl font-bold">Create a New Campaign</h1>
-    </div>
-  );
+import type { Metadata } from "next";
+import CreateClient from "./CreateClient";
+
+export const metadata: Metadata = {
+  title: "Create a Campaign",
+  description: "Start a StellarGive relief campaign and invite the community to support it.",
+};
+
+export default function CreatePage() {
+  return <CreateClient />;
 }

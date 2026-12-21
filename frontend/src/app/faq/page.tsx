@@ -1,14 +1,18 @@
-"use client";
-
+import type { Metadata } from "next";
 import { Navbar } from "@/components/Navbar";
 import { Accordion, AccordionItem } from "@/components/ui/accordion";
 import { HelpCircle } from "lucide-react";
+
+export const metadata: Metadata = {
+  title: "Frequently Asked Questions",
+  description: "Find answers about donating, creating campaigns, wallets, and the Stellar network.",
+};
 
 export default function FaqPage() {
   return (
     <div className="flex flex-col min-h-screen">
       <Navbar />
-      <main className="flex-1 container py-12">
+      <div className="flex-1 container py-12">
         <div className="mx-auto max-w-2xl space-y-8">
           <div className="space-y-1">
             <div className="flex items-center gap-2">
@@ -32,8 +36,8 @@ export default function FaqPage() {
 
             <AccordionItem question="What are Stroops?">
               <p>
-                A stroop is the smallest unit of a Stellar asset: 1 token = 10,000,000 stroops
-                (7 decimal places). Amounts are stored on-chain as integer stroops to avoid rounding
+                A stroop is the smallest unit of a Stellar asset: 1 token = 10,000,000 stroops (7
+                decimal places). Amounts are stored on-chain as integer stroops to avoid rounding
                 errors, and the UI converts them to human-readable values for display.
               </p>
             </AccordionItem>
@@ -74,17 +78,10 @@ export default function FaqPage() {
 
             <AccordionItem question="Which wallet do I need?">
               <p>
-                You need the{" "}
-                <a
-                  href="https://www.freighter.app"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-primary hover:underline"
-                >
-                  Freighter
-                </a>{" "}
-                browser extension. Connect it from the navbar, approve the testnet network, and
-                you&apos;re ready to create campaigns and donate.
+                Any of the supported Stellar wallets: Freighter, Albedo, Hana or Rabet. Albedo works
+                straight from the browser with no extension. Pick one from &quot;Connect
+                Wallet&quot; in the navbar, make sure it&apos;s on testnet, and you&apos;re ready to
+                create campaigns and donate.
               </p>
             </AccordionItem>
 
@@ -99,8 +96,8 @@ export default function FaqPage() {
             <AccordionItem question="What are the fees?">
               <p>
                 Stellar network fees are tiny (a fraction of a cent), paid in XLM when you sign a
-                transaction. Before you sign, StellarGive simulates each transaction and warns you if
-                the estimated resource fee is unusually high.
+                transaction. Before you sign, StellarGive simulates each transaction and warns you
+                if the estimated resource fee is unusually high.
               </p>
             </AccordionItem>
 
@@ -141,7 +138,7 @@ export default function FaqPage() {
             </AccordionItem>
           </Accordion>
         </div>
-      </main>
+      </div>
     </div>
   );
 }

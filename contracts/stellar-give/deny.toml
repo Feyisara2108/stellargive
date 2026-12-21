@@ -1,0 +1,71 @@
+# cargo-deny configuration for StellarGive smart contract
+# https://embarkstudios.github.io/cargo-deny/
+#
+# Run locally:
+#   cargo deny --manifest-path contracts/stellar-give/Cargo.toml check
+
+# ── Advisories ────────────────────────────────────────────────────────────────
+[advisories]
+# cargo-deny v2 schema: vulnerabilities are always errors.
+version = 2
+# Fail on unmaintained crates we depend on directly; transitive ones are out of
+# our hands and would only add noise.
+unmaintained = "workspace"
+# Fetch the advisory database from the default GitHub source.
+db-urls = ["https://github.com/rustsec/advisory-db"]
+# Path where the advisory database is cloned/fetched.
+db-path = "~/.cargo/advisory-db"
+# Temporary: crypto-bigint 0.5.5 is pinned by soroban-sdk 27 (soroban-env-host -> k256/p256 ->
+# elliptic-curve 0.13); the fix needs 0.7.6. Remove when a stable soroban-sdk updates it.
+# Keep in sync with .cargo/audit.toml.
+ignore = [
+  { id = "RUSTSEC-2026-0387", reason = "crypto-bigint 0.5.5 is pinned by soroban-env-host; fixed upstream in 0.7.6" },
+  { id = "RUSTSEC-2026-0620", reason = "curve25519-dalek 4.x is pinned by soroban-env-host; the AVX-512 x86_64 bug does not affect the wasm contract; fixed upstream in 5.1.0" },
+]
+
+# ── Licenses ──────────────────────────────────────────────────────────────────
+[licenses]
+# cargo-deny v2 schema: crates without an allowed license are always errors.
+version = 2
+# Copyleft licenses are not allowed; only these permissive licenses are accepted.
+allow = [
+  "MIT",
+  "Apache-2.0",
+  # Used by the Soroban SDK crates; the exception only adds permissions to Apache-2.0.
+  "Apache-2.0 WITH LLVM-exception",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "ISC",
+  "Unicode-3.0",
+  "Unicode-DFS-2016",
+  "Zlib",
+  "0BSD",
+  "BSL-1.0",
+  "CC0-1.0",
+]
+# Some crates have non-standard license fields; handle with exceptions.
+exceptions = []
+# The confidence threshold for detecting a license from a LICENSE file.
+confidence-threshold = 0.8
+
+# ── Bans ──────────────────────────────────────────────────────────────────────
+[bans]
+# Lint level for multiple versions of the same crate in the dependency tree.
+multiple-versions = "warn"
+# Wildcards in dependencies (e.g. `version = "*"`) are not allowed.
+wildcards = "deny"
+# Highlight the lowest version of a duplicated crate.
+highlight = "lowest-version"
+# Specific crates to deny outright (e.g. known-bad or replaced crates).
+deny = []
+# Specific crates to allow (even if duplicated).
+allow = []
+
+# ── Sources ───────────────────────────────────────────────────────────────────
+[sources]
+# Lint level for crates from sources not in the allow list.
+unknown-registry = "deny"
+unknown-git = "deny"
+# Only allow crates from crates.io.
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

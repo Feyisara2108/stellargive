@@ -1,0 +1,26 @@
+{
+  "name": "stellargive",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "prepare": "husky",
+    "lint:staged": "lint-staged",
+    "stress-test": "node scripts/stress-test.js"
+  },
+  "devDependencies": {
+    "@stellar/stellar-sdk": "^17.4.0",
+    "dotenv": "^18.0.10",
+    "husky": "^9.0.11",
+    "lint-staged": "^17.6.3",
+    "prettier": "^3.10.1"
+  },
+  "lint-staged": {
+    "frontend/**/*.{js,jsx,ts,tsx}": [
+      "prettier --write",
+      "frontend/node_modules/.bin/eslint --config frontend/eslint.config.mjs --fix"
+    ],
+    "contracts/**/*.rs": [
+      "cargo fmt --manifest-path contracts/stellar-give/Cargo.toml --"
+    ]
+  }
+}

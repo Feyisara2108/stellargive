@@ -1,0 +1,80 @@
+name: Deploy Frontend
+
+on:
+  push:
+    tags: ["v*"]
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository_owner }}/stellargive-frontend
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: production
+      url: ${{ vars.PRODUCTION_URL }}
+    concurrency: production
+
+    # `secrets` is not allowed in step-level `if:` conditions — referencing it
+    # there makes the whole workflow invalid and it fails at startup on every
+    # push. Expose the host as a job-level env var and gate the deploy on that
+    # instead, so the workflow is valid and the SSH deploy simply skips when the
+    # host secret isn't configured.
+    env:
+      SSH_HOST: ${{ secrets.SSH_HOST }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Normalise image name
+        # Registry paths must be lowercase, but repository_owner keeps the
+        # account's casing (Feyisara2108), which Docker rejects.
+        run: echo "IMAGE=${REGISTRY}/${IMAGE_NAME,,}" >> "$GITHUB_ENV"
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Pull image
+        run: |
+          TAG=${GITHUB_REF_NAME#v}
+          docker pull ${{ env.IMAGE }}:${TAG}
+
+      - name: Deploy via SSH
+        if: ${{ env.SSH_HOST != '' }}
+        uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2 # v1.2.5
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USER }}
+          key: ${{ secrets.SSH_KEY }}
+          envs: IMAGE,GITHUB_REF_NAME
+          # NEXT_PUBLIC_* config is baked into the image at build time by
+          # docker-publish.yml; passing it to `docker run` has no effect on the
+          # already-built client bundle, so none is passed here (#1099).
+          script: |
+            TAG=${GITHUB_REF_NAME#v}
+            docker pull ${IMAGE}:${TAG}
+            docker stop stellargive-frontend || true
+            docker rm stellargive-frontend || true
+            docker run -d \
+              --name stellargive-frontend \
+              --restart unless-stopped \
+              -p 3000:3000 \
+              -e NODE_ENV=production \
+              ${IMAGE}:${TAG}
+
+      - name: Verify deployment
+        if: ${{ vars.PRODUCTION_URL != '' }}
+        run: |
+          curl -sf --retry 10 --retry-delay 5 "${{ vars.PRODUCTION_URL }}" > /dev/null
+          echo "Deployment verified at ${{ vars.PRODUCTION_URL }}"

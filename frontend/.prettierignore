@@ -1,0 +1,15 @@
+# Build output / generated
+.next/
+out/
+build/
+dist/
+coverage/
+storybook-static/
+playwright-report/
+test-results/
+
+# Dependencies
+node_modules/
+
+# Generated lockfile
+package-lock.json
