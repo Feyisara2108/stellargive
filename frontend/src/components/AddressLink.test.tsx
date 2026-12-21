@@ -16,6 +16,10 @@ beforeEach(() => {
   vi.restoreAllMocks();
 });
 
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 describe("AddressLink — truncation", () => {
   it("renders the truncated form of the address when no name is resolved", () => {
     vi.spyOn(useSorobanModule, "useResolvedName").mockReturnValue({
@@ -153,8 +157,7 @@ describe("AddressLink — copy interaction", () => {
 
   it("writes the address to the clipboard when the copy button is clicked", async () => {
     const { toast } = await import("sonner");
-    const writeText = vi.fn().mockResolvedValue(undefined);
-    Object.assign(navigator, { clipboard: { writeText } });
+    const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
     render(<AddressLink address={FULL_ADDRESS} />);
 
     fireEvent.click(screen.getByRole("button", { name: /copy address/i }));
@@ -170,8 +173,7 @@ describe("AddressLink — copy interaction", () => {
 
   it("handles a failed clipboard write without throwing", async () => {
     const { toast } = await import("sonner");
-    const writeText = vi.fn().mockRejectedValue(new Error("denied"));
-    Object.assign(navigator, { clipboard: { writeText } });
+    const writeText = vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new Error("denied"));
     render(<AddressLink address={FULL_ADDRESS} />);
 
     fireEvent.click(screen.getByRole("button", { name: /copy address/i }));
@@ -222,3 +224,13 @@ describe("AddressLink — copy interaction", () => {
     expect(document.querySelector(".my-custom-class")).not.toBeNull();
   });
 });
+
+  it("uses the full address and announces the new tab", () => {
+    render(<AddressLink address="GABC1234567890WXYZ" />);
+
+    expect(
+      screen.getByRole("link", {
+        name: /view account GABC1234567890WXYZ on StellarExpert \(opens in a new tab\)/i,
+      }),
+    ).toBeInTheDocument();
+  });

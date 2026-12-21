@@ -57,11 +57,18 @@ function campaignScVal(raised: bigint): string {
   ).toXDR("base64");
 }
 
+interface MockSorobanRPCOptions {
+  /** Makes the `donate` simulation fail with this contract-error message instead of succeeding. */
+  failDonateSimulation?: string;
+  /** Makes `sendTransaction` answer `status: "ERROR"` instead of accepting the transaction. */
+  failSendTransaction?: boolean;
+}
+
 /**
  * Intercept all Soroban RPC JSON-RPC calls and return mock responses.
  * This makes the E2E test fully offline — no live testnet required.
  */
-async function mockSorobanRPC(page: Page) {
+async function mockSorobanRPC(page: Page, options: MockSorobanRPCOptions = {}) {
   let raisedAmount = 20000000n; // Starts at 2 XLM (20,000,000 stroops)
 
   await page.route("**/soroban/rpc*", async (route) => {
@@ -78,6 +85,20 @@ async function mockSorobanRPC(page: Page) {
     if (method === "simulateTransaction") {
       const call = decodeInvocation(body.params?.transaction ?? "");
       const fn = call?.fn ?? "";
+
+      if (fn === "donate" && options.failDonateSimulation) {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            jsonrpc: "2.0",
+            id: body.id ?? 0,
+            result: { error: options.failDonateSimulation, events: [], latestLedger: 1000 },
+          }),
+        });
+        return;
+      }
+
       let retvalXdr: string;
 
       if (fn === "get_campaign") {
@@ -113,6 +134,19 @@ async function mockSorobanRPC(page: Page) {
         }),
       });
     } else if (method === "sendTransaction") {
+      if (options.failSendTransaction) {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            jsonrpc: "2.0",
+            id: body.id,
+            result: { status: "ERROR", hash: MOCK_TX_HASH, latestLedger: 1000 },
+          }),
+        });
+        return;
+      }
+
       // Update the raised amount by 5.0 XLM (50,000,000 stroops)
       raisedAmount += 50000000n;
 
@@ -226,5 +260,68 @@ test.describe("Donation Happy Path (Mock Wallet & RPC)", () => {
     await expect(raisedStat.getByText("7 XLM", { exact: true })).toBeVisible({ timeout: 5_000 });
     // Progress bar should now be 70%
     await expect(progressBar).toHaveAttribute("aria-valuenow", "70");
+  });
+});
+
+test.describe("A failed donation submission", () => {
+  async function openDonateModal(page: Page) {
+    await page.goto("/campaign/1");
+    await page.waitForLoadState("networkidle");
+    await page.getByRole("button", { name: "Donate Now" }).click();
+    await expect(page.getByRole("heading", { name: "Donate to Flood Relief 2024" })).toBeVisible();
+    await page.locator("input#amount").fill("5.0");
+  }
+
+  test("a CampaignNotActive simulation error shows the mapped message and keeps the modal open", async ({
+    page,
+  }) => {
+    await mockSorobanRPC(page, {
+      failDonateSimulation: "HostError: Error(Contract, #6)",
+    });
+    await openDonateModal(page);
+
+    const raisedStat = page.getByText("Raised", { exact: true }).locator("..");
+    const progressBar = page.getByRole("main").getByRole("progressbar").first();
+
+    await page.getByRole("button", { name: "Confirm Donation" }).click();
+
+    await expect(
+      page.getByText("This campaign is no longer accepting donations."),
+    ).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole("heading", { name: "Donation Successful!" })).toHaveCount(0);
+    await expect(page.getByRole("dialog", { name: "Donate to Flood Relief 2024" })).toBeVisible();
+
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await expect(raisedStat.getByText("2 XLM", { exact: true })).toBeVisible();
+    await expect(progressBar).toHaveAttribute("aria-valuenow", "20");
+
+    // The button is usable again for a retry.
+    await page.getByRole("button", { name: "Donate Now" }).click();
+    await expect(page.getByRole("button", { name: "Confirm Donation" })).toBeEnabled();
+  });
+
+  test("sendTransaction returning ERROR shows a failure message and keeps the modal open", async ({
+    page,
+  }) => {
+    await mockSorobanRPC(page, { failSendTransaction: true });
+    await openDonateModal(page);
+
+    const raisedStat = page.getByText("Raised", { exact: true }).locator("..");
+    const progressBar = page.getByRole("main").getByRole("progressbar").first();
+
+    await page.getByRole("button", { name: "Confirm Donation" }).click();
+
+    await expect(page.getByText("Network error. Please try again.")).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(page.getByRole("heading", { name: "Donation Successful!" })).toHaveCount(0);
+    await expect(page.getByRole("dialog", { name: "Donate to Flood Relief 2024" })).toBeVisible();
+
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await expect(raisedStat.getByText("2 XLM", { exact: true })).toBeVisible();
+    await expect(progressBar).toHaveAttribute("aria-valuenow", "20");
+
+    await page.getByRole("button", { name: "Donate Now" }).click();
+    await expect(page.getByRole("button", { name: "Confirm Donation" })).toBeEnabled();
   });
 });

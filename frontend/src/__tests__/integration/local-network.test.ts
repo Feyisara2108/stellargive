@@ -18,15 +18,29 @@ import {
   fundAccount,
   getCampaign,
   getEvents,
+  getSACBalance,
   initializeContract,
   Keypair,
   MIN_DONATION_STROOPS,
+  nativeTokenContractId,
   pauseContract,
   refundExpired,
   unpauseContract,
   waitForRpc,
 } from "./helpers";
-import { CONTRACT_ID, RPC_URL, server, submitTransactionWithKeypair } from "@/lib/soroban";
+import {
+  CONTRACT_ID,
+  getCampaignsByCreator,
+  getCampaignsPage,
+  getDonorContribution,
+  getOwner,
+  getPlatformConfig,
+  getTopDonors,
+  getTotalCampaigns,
+  RPC_URL,
+  server,
+  submitTransactionWithKeypair,
+} from "@/lib/soroban";
 import { getCampaignId, getEventField, getEventPayload } from "@/lib/eventData";
 import {
   CONTRACT_ERROR_CODES,
@@ -52,6 +66,184 @@ async function setUpContractAdmin(): Promise<Keypair> {
   return contractAdmin;
 }
 
+
+describe.skipIf(!RUN)("campaign read helpers on local network", () => {
+  let admin: Keypair;
+
+  beforeAll(async () => {
+    await waitForRpc();
+    admin = await setUpContractAdmin();
+  }, 180_000);
+
+  it("reads creator campaigns, paged campaigns, totals, owner and platform config", async () => {
+    const creator = Keypair.random();
+    await fundAccount(creator.publicKey());
+
+    const beforeTotal = await getTotalCampaigns();
+    const titleA = `Read Helper Campaign A ${Date.now()}`;
+    const titleB = `Read Helper Campaign B ${Date.now() + 1}`;
+    const idA = await createCampaign(creator, { title: titleA, targetAmount: 50_000_000_000n });
+    const idB = await createCampaign(creator, { title: titleB, targetAmount: 60_000_000_000n });
+
+    const byCreator = await getCampaignsByCreator(creator.publicKey());
+    expect(byCreator.map((c) => c.id)).toEqual(expect.arrayContaining([idA, idB]));
+    const created = byCreator.filter((c) => c.id === idA || c.id === idB);
+    expect(created).toHaveLength(2);
+    expect(created.map((c) => c.title).sort()).toEqual([titleA, titleB].sort());
+    expect(created.every((c) => c.status === "Active")).toBe(true);
+    expect(created.every((c) => c.creator === creator.publicKey())).toBe(true);
+
+    const afterTotal = await getTotalCampaigns();
+    expect(afterTotal).toBe(beforeTotal + 2n);
+
+    const page1 = await getCampaignsPage(Number(beforeTotal), 1);
+    expect(page1.campaigns).toHaveLength(1);
+    expect(page1.campaigns[0].id).toBe(idA);
+    expect(page1.hasMore).toBe(true);
+    expect(page1.nextOffset).toBe(Number(beforeTotal) + 1);
+
+    const page2 = await getCampaignsPage(page1.nextOffset, 1);
+    expect(page2.campaigns).toHaveLength(1);
+    expect(page2.campaigns[0].id).toBe(idB);
+    expect(page2.nextOffset).toBe(Number(beforeTotal) + 2);
+
+    const owner = await getOwner();
+    expect(owner).toBe(admin.publicKey());
+    const config = await getPlatformConfig();
+    expect(config.owner).toBe(admin.publicKey());
+    expect(config.totalCampaigns).toBe(afterTotal);
+  }, 240_000);
+
+  it("reads top donors and donor contributions from real contract state", async () => {
+    const creator = Keypair.random();
+    const donorA = Keypair.random();
+    const donorB = Keypair.random();
+    await fundAccount(creator.publicKey());
+    await fundAccount(donorA.publicKey());
+    await fundAccount(donorB.publicKey());
+
+    const campaignId = await createCampaign(creator, {
+      title: "Donor Read Helpers Campaign",
+      targetAmount: 100_000_000_000n,
+    });
+
+    const small = MIN_DONATION_STROOPS;
+    const large = MIN_DONATION_STROOPS * 2n;
+    await donate(donorA, campaignId, small);
+    await donate(donorB, campaignId, large);
+
+    const topDonors = await getTopDonors(campaignId);
+    expect(topDonors[0]).toMatchObject({ address: donorB.publicKey(), amount: large });
+    expect(topDonors[1]).toMatchObject({ address: donorA.publicKey(), amount: small });
+
+    expect(await getDonorContribution(campaignId, donorA.publicKey())).toBe(small);
+    expect(await getDonorContribution(campaignId, donorB.publicKey())).toBe(large);
+  }, 240_000);
+});
+
+describe.skipIf(!RUN)("donor caps and multi-beneficiary payouts on local network", () => {
+  let admin: Keypair;
+
+  beforeAll(async () => {
+    await waitForRpc();
+    admin = await setUpContractAdmin();
+  }, 180_000);
+
+  it("enforces max_per_donor and rejects donations above the cap", async () => {
+    const creator = Keypair.random();
+    const donor = Keypair.random();
+    await fundAccount(creator.publicKey());
+    await fundAccount(donor.publicKey());
+
+    const cap = MIN_DONATION_STROOPS;
+    const campaignId = await createCampaign(creator, {
+      title: "Capped Campaign",
+      targetAmount: 100_000_000_000n,
+      maxPerDonor: cap,
+    });
+
+    await donate(donor, campaignId, cap);
+    const before = await getCampaign(campaignId);
+
+    let err: unknown;
+    try {
+      await donate(donor, campaignId, 1_000_000n);
+    } catch (e) {
+      err = e;
+    }
+    expect(err).toBeDefined();
+    expect(getContractErrorCode(err)).toBe(CONTRACT_ERROR_CODES.ExceedsDonorCap);
+    expect(mapTransactionError(err)).toBe(
+      "This donation exceeds the campaign's maximum per donor. Try a smaller amount.",
+    );
+
+    const after = await getCampaign(campaignId);
+    expect(after.raised_amount).toBe(before.raised_amount);
+  }, 240_000);
+
+  it("splits payouts across beneficiaries by basis points and allows claim", async () => {
+    const creator = Keypair.random();
+    const donor = Keypair.random();
+    const beneficiaryA = Keypair.random();
+    const beneficiaryB = Keypair.random();
+    await fundAccount(creator.publicKey());
+    await fundAccount(donor.publicKey());
+    await fundAccount(beneficiaryA.publicKey());
+    await fundAccount(beneficiaryB.publicKey());
+
+    const target = 10_000_000n;
+    const campaignId = await createCampaign(creator, {
+      title: "Split Payout Campaign",
+      targetAmount: target,
+      beneficiaries: [
+        [beneficiaryA.publicKey(), 7000],
+        [beneficiaryB.publicKey(), 3000],
+      ],
+    });
+
+    const token = nativeTokenContractId();
+    const beforeA = await getSACBalance(token, beneficiaryA.publicKey());
+    const beforeB = await getSACBalance(token, beneficiaryB.publicKey());
+
+    await donate(donor, campaignId, target);
+
+    const afterA = await getSACBalance(token, beneficiaryA.publicKey());
+    const afterB = await getSACBalance(token, beneficiaryB.publicKey());
+    // target 10_000_000, platform fee 1% = 100_000, distributable 9_900_000
+    // 70% = 6_930_000, 30% = 2_970_000
+    expect(afterA - beforeA).toBe(6_930_000n);
+    expect(afterB - beforeB).toBe(2_970_000n);
+
+    const campaign = await getCampaign(campaignId);
+    expect(campaign.status).toBe("Claimed");
+  }, 240_000);
+
+  it("rejects campaigns whose beneficiary shares do not total 10000", async () => {
+    const creator = Keypair.random();
+    const beneficiaryA = Keypair.random();
+    const beneficiaryB = Keypair.random();
+    await fundAccount(creator.publicKey());
+    await fundAccount(beneficiaryA.publicKey());
+    await fundAccount(beneficiaryB.publicKey());
+
+    let err: unknown;
+    try {
+      await createCampaign(creator, {
+        title: "Bad Shares Campaign",
+        targetAmount: 10_000_000n,
+        beneficiaries: [
+          [beneficiaryA.publicKey(), 5000],
+          [beneficiaryB.publicKey(), 4000],
+        ],
+      });
+    } catch (e) {
+      err = e;
+    }
+    expect(err).toBeDefined();
+    expect(getContractErrorCode(err)).toBe(CONTRACT_ERROR_CODES.InvalidShares);
+    expect(mapTransactionError(err)).toBe("Beneficiary shares must add up to exactly 100%.");
+  }, 180_000);
+});
 describe.skipIf(!RUN)("local Stellar network integration", () => {
   let admin: Keypair;
   let donor: Keypair;
