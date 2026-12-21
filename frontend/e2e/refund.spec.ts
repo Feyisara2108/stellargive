@@ -213,6 +213,238 @@ async function mockSorobanRPC(page: Page, isDonor: boolean) {
 
 const refundControl = (page: Page) => page.getByRole("button", { name: /Claim refund/i });
 
+const EXPIRED_UNFUNDED_CAMPAIGN = {
+  id: 2,
+  title: "Expired Unfunded Drive",
+  status: "Expired" as const,
+  raised: 40_000_000n,
+  target: 100_000_000n,
+};
+
+const EXPIRED_FUNDED_CAMPAIGN = {
+  id: 3,
+  title: "Expired Funded Drive",
+  status: "Expired" as const,
+  raised: 100_000_000n,
+  target: 100_000_000n,
+};
+
+function expiredCampaignScVal(c: typeof EXPIRED_UNFUNDED_CAMPAIGN): string {
+  const entries: [string, xdr.ScVal][] = [
+    ["accepted_token", new Address(TOKEN).toScVal()],
+    [
+      "beneficiaries",
+      xdr.ScVal.scvVec([
+        xdr.ScVal.scvVec([new Address(CREATOR).toScVal(), nativeToScVal(10000, { type: "u32" })]),
+      ]),
+    ],
+    ["category", sym("Disaster")],
+    ["creator", new Address(CREATOR).toScVal()],
+    ["deadline", nativeToScVal(1n, { type: "u64" })],
+    ["description", nativeToScVal("An expired campaign open for refunds", { type: "string" })],
+    ["id", nativeToScVal(BigInt(c.id), { type: "u64" })],
+    ["metadata_uri", nativeToScVal("", { type: "string" })],
+    ["raised_amount", nativeToScVal(c.raised, { type: "i128" })],
+    ["status", xdr.ScVal.scvVec([sym(c.status)])],
+    ["target_amount", nativeToScVal(c.target, { type: "i128" })],
+    ["title", nativeToScVal(c.title, { type: "string" })],
+    ["twitter", nativeToScVal("", { type: "string" })],
+    ["website", nativeToScVal("", { type: "string" })],
+  ];
+  return xdr.ScVal.scvMap(
+    entries.map(([k, v]) => new xdr.ScMapEntry({ key: sym(k), val: v })),
+  ).toXDR("base64");
+}
+
+/**
+ * Mocks Soroban RPC for an `Expired` campaign's `refund` path (distinct from
+ * `claim_refund`, which only applies to `Cancelled` campaigns — see
+ * `useRefund`/`useRefundEligibility` in `useSoroban.ts`).
+ *
+ * @param isDonor when false, the `refund` simulation fails so the app treats
+ *   the connected wallet as having no refundable contribution.
+ */
+async function mockExpiredRefundRPC(
+  page: Page,
+  campaign: typeof EXPIRED_UNFUNDED_CAMPAIGN,
+  isDonor: boolean,
+) {
+  await page.route("**/soroban/rpc*", async (route) => {
+    const request = route.request();
+    let body: RpcRequestBody = {};
+    try {
+      body = JSON.parse(request.postData() || "{}");
+    } catch {
+      // not JSON
+    }
+    const method = body.method || "";
+    const id = body.id ?? 0;
+
+    if (method === "getAccount") {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id,
+          result: { id: MOCK_ADDRESS, sequence: "100" },
+        }),
+      });
+      return;
+    }
+
+    if (method === "simulateTransaction") {
+      const call = decodeInvocation(body.params?.transaction ?? "");
+      const fn = call?.fn ?? "";
+
+      if (fn === "get_campaign") {
+        const wanted = Number(call?.args?.[0] ?? 0);
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify(
+            wanted === campaign.id
+              ? simOk(id, expiredCampaignScVal(campaign))
+              : simError(id, "Campaign not found"),
+          ),
+        });
+        return;
+      }
+
+      if (fn === "refund") {
+        // Eligibility (estimateFee) and the actual claim both simulate this function.
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify(
+            isDonor ? simOk(id, xdr.ScVal.scvVoid().toXDR("base64")) : simError(id, "NotADonor"),
+          ),
+        });
+        return;
+      }
+
+      if (fn === "decimals") {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify(simOk(id, nativeToScVal(7, { type: "u32" }).toXDR("base64"))),
+        });
+        return;
+      }
+
+      if (fn === "name" || fn === "symbol") {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify(simOk(id, nativeToScVal("XLM", { type: "string" }).toXDR("base64"))),
+        });
+        return;
+      }
+
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(simOk(id, xdr.ScVal.scvVoid().toXDR("base64"))),
+      });
+      return;
+    }
+
+    if (method === "sendTransaction") {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id,
+          result: { status: "PENDING", hash: MOCK_TX_HASH, latestLedger: 1000 },
+        }),
+      });
+      return;
+    }
+
+    if (method === "getTransaction") {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id,
+          result: {
+            status: "SUCCESS",
+            latestLedger: 1001,
+            resultMetaXdr: "AAAAAwAAAAAAAAAAAAAAAAAAAAAAAAAAAA==",
+            hash: MOCK_TX_HASH,
+          },
+        }),
+      });
+      return;
+    }
+
+    if (method === "getEvents") {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id,
+          result: { events: [], latestLedger: 1000 },
+        }),
+      });
+      return;
+    }
+
+    await route.continue();
+  });
+}
+
+test.describe("Refund on an expired unfunded campaign", () => {
+  test("a prior donor can claim a refund via the `refund` function (not claim_refund)", async ({
+    page,
+  }) => {
+    const requestedFns: string[] = [];
+    await mockExpiredRefundRPC(page, EXPIRED_UNFUNDED_CAMPAIGN, /* isDonor */ true);
+    await page.route("**/soroban/rpc*", async (route) => {
+      const call = decodeInvocation(JSON.parse(route.request().postData() || "{}").params?.transaction ?? "");
+      if (call?.fn) requestedFns.push(call.fn);
+      await route.fallback();
+    });
+
+    await page.goto(`/campaign/${EXPIRED_UNFUNDED_CAMPAIGN.id}`);
+
+    await expect(refundControl(page)).toBeVisible({ timeout: 15_000 });
+    await refundControl(page).click();
+
+    await expect(page.getByText(/Refund claimed successfully/i)).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(refundControl(page)).toHaveCount(0);
+
+    // The transaction reached sendTransaction as `refund`, never `claim_refund`.
+    expect(requestedFns).toContain("refund");
+    expect(requestedFns).not.toContain("claim_refund");
+  });
+
+  test("an expired campaign that met its target shows no refund control", async ({ page }) => {
+    await mockExpiredRefundRPC(page, EXPIRED_FUNDED_CAMPAIGN, /* isDonor */ true);
+    await page.goto(`/campaign/${EXPIRED_FUNDED_CAMPAIGN.id}`);
+
+    await expect(page.getByRole("heading", { name: EXPIRED_FUNDED_CAMPAIGN.title })).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(refundControl(page)).toHaveCount(0);
+  });
+
+  test("a wallet with no contribution sees no refund control", async ({ page }) => {
+    await mockExpiredRefundRPC(page, EXPIRED_UNFUNDED_CAMPAIGN, /* isDonor */ false);
+    await page.goto(`/campaign/${EXPIRED_UNFUNDED_CAMPAIGN.id}`);
+
+    await expect(
+      page.getByRole("heading", { name: EXPIRED_UNFUNDED_CAMPAIGN.title }),
+    ).toBeVisible({ timeout: 15_000 });
+    await expect(refundControl(page)).toHaveCount(0);
+  });
+});
+
 test.describe("Claim refund on a cancelled campaign", () => {
   test("a prior donor (isDonor=true) can claim a refund successfully", async ({ page }) => {
     await mockSorobanRPC(page, /* isDonor */ true);
