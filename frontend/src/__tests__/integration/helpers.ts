@@ -82,13 +82,18 @@ export function buildCreateCampaignArgs(params: {
   targetAmount: bigint;
   deadline: bigint;
   acceptedToken: string;
+  beneficiaries?: [string, number][];
+  maxPerDonor?: bigint | null;
 }) {
-  const beneficiariesVal = xdr.ScVal.scvVec([
-    xdr.ScVal.scvVec([
-      new Address(params.beneficiary).toScVal(),
-      nativeToScVal(10000, { type: "u32" }),
-    ]),
-  ]);
+  const beneficiaries = params.beneficiaries ?? [[params.beneficiary, 10000] as [string, number]];
+  const beneficiariesVal = xdr.ScVal.scvVec(
+    beneficiaries.map(([address, shareBps]) =>
+      xdr.ScVal.scvVec([
+        new Address(address).toScVal(),
+        nativeToScVal(shareBps, { type: "u32" }),
+      ]),
+    ),
+  );
 
   return [
     new Address(params.creator).toScVal(),
@@ -100,7 +105,7 @@ export function buildCreateCampaignArgs(params: {
     nativeToScVal(params.targetAmount, { type: "i128" }),
     nativeToScVal(params.deadline, { type: "u64" }),
     new Address(params.acceptedToken).toScVal(),
-    nativeToScVal(null, { type: "i128" }),
+    nativeToScVal(params.maxPerDonor ?? null, { type: "i128" }),
   ];
 }
 
@@ -111,6 +116,8 @@ export async function createCampaign(
     description: string;
     targetAmount: bigint;
     deadline: bigint;
+    beneficiaries: [string, number][];
+    maxPerDonor: bigint | null;
   }>,
 ): Promise<bigint> {
   const deadline = overrides?.deadline ?? BigInt(Math.floor(Date.now() / 1000) + 7 * 24 * 60 * 60);
@@ -122,6 +129,8 @@ export async function createCampaign(
     targetAmount: overrides?.targetAmount ?? 100_000_000_000n,
     deadline,
     acceptedToken: nativeTokenContractId(),
+    beneficiaries: overrides?.beneficiaries,
+    maxPerDonor: overrides?.maxPerDonor ?? null,
   });
 
   const result = await submitTransactionWithKeypair(creator, "create_campaign", args);

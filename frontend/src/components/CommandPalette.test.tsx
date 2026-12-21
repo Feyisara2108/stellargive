@@ -1,6 +1,6 @@
 import React from "react";
 import { render, screen, fireEvent, waitFor, act } from "@testing-library/react";
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { CommandPalette, openCommandPalette } from "./CommandPalette";
 import { trackRecentCampaign } from "@/lib/recentCampaigns";
 
@@ -30,7 +30,11 @@ describe("CommandPalette", () => {
     localStorage.clear();
     mockResolvedTheme = "light";
     mockIsConnected = false;
-    Element.prototype.scrollIntoView = vi.fn();
+    vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   it("should toggle open/close via Ctrl+K and Cmd+K keyboard shortcuts", () => {

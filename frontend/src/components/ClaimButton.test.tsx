@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { ClaimButton } from "./ClaimButton";
 import type { Campaign } from "@/lib/soroban";
@@ -75,6 +75,10 @@ beforeEach(() => {
   // variant, so creator-specific tests set the wallet explicitly.
   vi.mocked(useWallet).mockReturnValue({ address: BENEFICIARY } as any);
   vi.mocked(useClaimFunds).mockReturnValue(mockClaim() as any);
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 
 describe("ClaimButton — visibility", () => {
@@ -304,14 +308,17 @@ describe("ClaimButton — celebration and receipt", () => {
       dispatchEvent: () => false,
       onchange: null,
     })) as any;
-    const mutateAsync = vi.fn().mockResolvedValue({ hash: HASH });
-    vi.mocked(useClaimFunds).mockReturnValue(mockClaim({ mutateAsync }) as any);
+    try {
+      const mutateAsync = vi.fn().mockResolvedValue({ hash: HASH });
+      vi.mocked(useClaimFunds).mockReturnValue(mockClaim({ mutateAsync }) as any);
 
-    render(<ClaimButton campaign={baseCampaign} />);
-    fireEvent.click(screen.getByRole("button", { name: /Claim Funds/i }));
-    await screen.findByRole("status");
-    expect(confettiMock).not.toHaveBeenCalled();
-    window.matchMedia = original;
+      render(<ClaimButton campaign={baseCampaign} />);
+      fireEvent.click(screen.getByRole("button", { name: /Claim Funds/i }));
+      await screen.findByRole("status");
+      expect(confettiMock).not.toHaveBeenCalled();
+    } finally {
+      window.matchMedia = original;
+    }
   });
 });
 
@@ -327,7 +334,6 @@ describe("ClaimButton — error path", () => {
     await waitFor(() => {
       expect(consoleSpy).toHaveBeenCalled();
     });
-
-    consoleSpy.mockRestore();
+    expect(consoleSpy).toHaveBeenCalledWith(expect.anything());
   });
 });

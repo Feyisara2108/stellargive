@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, act, waitFor } from "@testing-library/react";
 import {
   WALLET_CONNECTED_KEY,
@@ -100,6 +100,10 @@ describe("WalletProvider", () => {
     vi.mocked(wallet.watchWallet).mockReturnValue(() => {});
   });
 
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it("initializes with default disconnected state", async () => {
     render(
       <WalletProvider>
@@ -166,7 +170,7 @@ describe("WalletProvider", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(/user declined access/i);
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     expect(screen.getByTestId("is-connected")).toHaveTextContent("false");
-    consoleSpy.mockRestore();
+    expect(consoleSpy).toHaveBeenCalled();
   });
 
   it("offers an install link for wallets whose extension isn't installed", async () => {
@@ -254,7 +258,7 @@ describe("WalletProvider", () => {
     expect(() => render(<TestComponent />)).toThrow(
       "useWallet must be used within a WalletProvider",
     );
-    consoleSpy.mockRestore();
+    expect(consoleSpy).toHaveBeenCalled();
   });
 
   describe("initial connection state detection", () => {
@@ -652,7 +656,7 @@ describe("WalletProvider", () => {
           JSON.stringify({ supported: true, success: false }),
         );
       });
-      consoleSpy.mockRestore();
+      expect(consoleSpy).toHaveBeenCalled();
     });
   });
 
