@@ -340,3 +340,253 @@ test.describe("Posting a campaign update", () => {
     expect(rpc.sent[0].args[1]).toBe(message);
   });
 });
+
+test.describe("Cancelling a campaign from the admin panel", () => {
+  test.beforeEach(async ({ page }) => {
+    await useWalletAccount(page, CAMPAIGN_CREATOR);
+  });
+
+  test("the dialog names the campaign, Go Back sends nothing, and confirming cancels it", async ({
+    page,
+  }) => {
+    const rpc = await mockAdminRpc(page, {
+      wallet: CAMPAIGN_CREATOR,
+      contractOwner: OWNER,
+      campaigns: [OWNED_CAMPAIGN],
+    });
+
+    // Once cancel_campaign has gone out, get_campaigns_by_creator starts
+    // returning this campaign as Cancelled — modelling the on-chain change.
+    await page.route("**/soroban/rpc*", async (route) => {
+      let body: RpcRequestBody = {};
+      try {
+        body = JSON.parse(route.request().postData() || "{}");
+      } catch {
+        // not JSON
+      }
+      if (body.method === "simulateTransaction") {
+        const call = decodeInvocation(body.params?.transaction ?? "");
+        if (
+          call?.fn === "get_campaigns_by_creator" &&
+          rpc.sent.some((c) => c.fn === "cancel_campaign")
+        ) {
+          const mine = [{ ...OWNED_CAMPAIGN, status: "Cancelled" as const }].filter(
+            (c) => c.creator === String(call.args?.[0]),
+          );
+          await route.fulfill({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify(ok(body.id ?? 0, campaignsPagedScVal(mine))),
+          });
+          return;
+        }
+      }
+      await route.fallback();
+    });
+
+    await page.goto("/admin");
+    await expect(heading(page, "Campaign Management")).toBeVisible({ timeout: 15_000 });
+
+    const cancelButton = page.getByRole("button", { name: "Cancel", exact: true });
+    const dialog = page.getByRole("dialog", { name: "Cancel this campaign?" });
+
+    await cancelButton.click();
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByText(OWNED_CAMPAIGN.title)).toBeVisible();
+
+    await dialog.getByRole("button", { name: "Go Back" }).click();
+    await expect(dialog).toHaveCount(0);
+    expect(rpc.sent).toEqual([]);
+
+    await cancelButton.click();
+    await dialog.getByRole("button", { name: "Yes, Cancel Campaign" }).click();
+
+    await expect(page.getByText("Campaign cancelled", { exact: true })).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(dialog).toHaveCount(0);
+
+    expect(rpc.sent.map((c) => c.fn)).toEqual(["cancel_campaign"]);
+    expect(Number(rpc.sent[0].args[1])).toBe(OWNED_CAMPAIGN.id);
+
+    // The refetched campaign now shows Cancelled, and Cancel is no longer offered for it.
+    await expect(page.getByText("Cancelled", { exact: true })).toBeVisible({ timeout: 15_000 });
+    await expect(cancelButton).toBeDisabled();
+  });
+
+  test("a campaign that is already Claimed has no enabled Cancel action", async ({ page }) => {
+    const claimed: CampaignSeed = {
+      ...OWNED_CAMPAIGN,
+      id: 2,
+      title: "Already Claimed Drive",
+      status: "Claimed",
+    };
+    await mockAdminRpc(page, { wallet: CAMPAIGN_CREATOR, contractOwner: OWNER, campaigns: [claimed] });
+    await page.goto("/admin");
+
+    await expect(heading(page, "Campaign Management")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText(claimed.title)).toBeVisible();
+    await expect(page.getByRole("button", { name: "Cancel", exact: true })).toBeDisabled();
+  });
+});
+
+test.describe("Transferring contract ownership", () => {
+  const transferDialog = (page: Page) =>
+    page.getByRole("dialog", { name: "Transfer contract ownership?" });
+
+  test.beforeEach(async ({ page }) => {
+    await useWalletAccount(page, OWNER);
+  });
+
+  test("an invalid address shows a validation message and never opens the confirm dialog", async ({
+    page,
+  }) => {
+    await mockAdminRpc(page, { wallet: OWNER, contractOwner: OWNER, campaigns: [] });
+    await page.goto("/admin");
+    await expect(heading(page, "Transfer Ownership")).toBeVisible({ timeout: 15_000 });
+
+    await page.getByLabel("New owner address").fill("not-a-valid-address");
+    await page.getByRole("button", { name: "Review Transfer" }).click();
+
+    await expect(page.getByText(/Invalid Stellar address/i)).toBeVisible();
+    await expect(transferDialog(page)).toHaveCount(0);
+  });
+
+  test("a valid address with surrounding whitespace opens the confirm dialog, which only enables on the exact phrase", async ({
+    page,
+  }) => {
+    await mockAdminRpc(page, { wallet: OWNER, contractOwner: OWNER, campaigns: [] });
+    await page.goto("/admin");
+    await expect(heading(page, "Transfer Ownership")).toBeVisible({ timeout: 15_000 });
+
+    const newOwner = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 10)).publicKey();
+    await page.getByLabel("New owner address").fill(`  ${newOwner}  `);
+    await page.getByRole("button", { name: "Review Transfer" }).click();
+
+    const dialog = transferDialog(page);
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByTestId("transfer-new-owner")).toHaveText(newOwner);
+
+    const confirm = dialog.getByRole("button", { name: "Transfer Ownership", exact: true });
+    const phrase = dialog.locator("#transfer-confirm-input");
+
+    await expect(confirm).toBeDisabled();
+    await phrase.fill("transfer");
+    await expect(confirm).toBeDisabled();
+    await phrase.fill("TRANSFER");
+    await expect(confirm).toBeEnabled();
+  });
+
+  test("confirming sends exactly one set_owner call with the trimmed address, and the old owner loses access once get_owner reflects it", async ({
+    page,
+  }) => {
+    const rpc = await mockAdminRpc(page, { wallet: OWNER, contractOwner: OWNER, campaigns: [] });
+    const newOwner = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 11)).publicKey();
+
+    // Once set_owner has gone out, get_owner starts returning the new owner.
+    await page.route("**/soroban/rpc*", async (route) => {
+      let body: RpcRequestBody = {};
+      try {
+        body = JSON.parse(route.request().postData() || "{}");
+      } catch {
+        // not JSON
+      }
+      if (body.method === "simulateTransaction") {
+        const call = decodeInvocation(body.params?.transaction ?? "");
+        if (call?.fn === "get_owner" && rpc.sent.some((c) => c.fn === "set_owner")) {
+          await route.fulfill({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify(ok(body.id ?? 0, new Address(newOwner).toScVal().toXDR("base64"))),
+          });
+          return;
+        }
+      }
+      await route.fallback();
+    });
+
+    await page.goto("/admin");
+    await expect(heading(page, "Transfer Ownership")).toBeVisible({ timeout: 15_000 });
+
+    await page.getByLabel("New owner address").fill(`  ${newOwner}  `);
+    await page.getByRole("button", { name: "Review Transfer" }).click();
+
+    const dialog = transferDialog(page);
+    await dialog.locator("#transfer-confirm-input").fill("TRANSFER");
+    await dialog.getByRole("button", { name: "Transfer Ownership", exact: true }).click();
+
+    await expect(page.getByText("Ownership transferred", { exact: true })).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(dialog).toHaveCount(0);
+
+    expect(rpc.sent.map((c) => c.fn)).toEqual(["set_owner"]);
+    expect(rpc.sent[0].args[0]).toBe(newOwner);
+
+    // get_owner now reflects the new owner — the old owner's controls disappear
+    // (campaigns is empty, so losing contract-owner access shows Access Denied).
+    await expect(heading(page, "Contract Controls")).toHaveCount(0);
+    await expect(heading(page, "Transfer Ownership")).toHaveCount(0);
+  });
+});
+
+test.describe("Whitelisting an address from the admin panel", () => {
+  test.beforeEach(async ({ page }) => {
+    await useWalletAccount(page, CAMPAIGN_CREATOR);
+  });
+
+  test("picking the campaign with the mouse and submitting a valid address reaches sendTransaction as add_to_whitelist", async ({
+    page,
+  }) => {
+    const rpc = await mockAdminRpc(page, {
+      wallet: CAMPAIGN_CREATOR,
+      contractOwner: OWNER,
+      campaigns: [OWNED_CAMPAIGN],
+    });
+    await page.goto("/admin");
+    await expect(heading(page, "Whitelist Management")).toBeVisible({ timeout: 15_000 });
+
+    await page.getByLabel("Select Campaign").click();
+    await page.getByRole("option", { name: new RegExp(OWNED_CAMPAIGN.title) }).click();
+
+    const address = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 12)).publicKey();
+    const addressInput = page.getByLabel("Stellar Address to Whitelist");
+    await addressInput.fill(address);
+
+    const submit = page.getByRole("button", { name: "Whitelist Address" });
+    await expect(submit).toBeEnabled();
+    await submit.click();
+
+    await expect(page.getByText(`Successfully whitelisted ${address}`)).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(page.getByText("Recently Whitelisted")).toBeVisible();
+    await expect(page.getByText(address, { exact: true })).toBeVisible();
+    await expect(addressInput).toHaveValue("");
+
+    expect(rpc.sent).toHaveLength(1);
+    expect(rpc.sent[0].fn).toBe("add_to_whitelist");
+    expect(Number(rpc.sent[0].args[0])).toBe(OWNED_CAMPAIGN.id);
+    expect(rpc.sent[0].args[1]).toEqual([address]);
+  });
+
+  test("a malformed address shows the invalid-format hint and keeps submit disabled", async ({
+    page,
+  }) => {
+    await mockAdminRpc(page, {
+      wallet: CAMPAIGN_CREATOR,
+      contractOwner: OWNER,
+      campaigns: [OWNED_CAMPAIGN],
+    });
+    await page.goto("/admin");
+    await expect(heading(page, "Whitelist Management")).toBeVisible({ timeout: 15_000 });
+
+    await page.getByLabel("Select Campaign").click();
+    await page.getByRole("option", { name: new RegExp(OWNED_CAMPAIGN.title) }).click();
+
+    await page.getByLabel("Stellar Address to Whitelist").fill("not-an-address");
+
+    await expect(page.getByText(/Invalid Stellar address format/i)).toBeVisible();
+    await expect(page.getByRole("button", { name: "Whitelist Address" })).toBeDisabled();
+  });
+});
