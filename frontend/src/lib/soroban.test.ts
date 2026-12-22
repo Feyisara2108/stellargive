@@ -36,6 +36,7 @@ import {
   SEND_RETRY_DELAY_MS,
   isLocalRpcUrl,
   RPC_URL,
+  getOwner,
 } from "@/lib/soroban";
 import { NETWORK_RETRY_EXHAUSTED_MESSAGE } from "@/lib/contractErrors";
 
@@ -97,6 +98,14 @@ describe("isLocalRpcUrl", () => {
       vi.unstubAllEnvs();
       vi.resetModules();
     }
+  });
+});
+
+describe("read simulation errors", () => {
+  it("throws the existing simulation error when a read simulation fails", async () => {
+    mocks.simulateTransaction.mockResolvedValue({ error: "read failed" });
+
+    await expect(getOwner()).rejects.toThrow("Simulation failed: read failed");
   });
 });
 
