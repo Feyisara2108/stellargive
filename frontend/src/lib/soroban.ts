@@ -43,7 +43,23 @@ export {
   WRONG_NETWORK_MESSAGE,
 } from "./network";
 
-export const server = new rpc.Server(RPC_URL, { allowHttp: true });
+export function isLocalRpcUrl(url: string): boolean {
+  try {
+    const hostname = new URL(url).hostname;
+    return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]";
+  } catch {
+    return false;
+  }
+}
+
+const allowHttp = isLocalRpcUrl(RPC_URL);
+if (/^http:\/\//i.test(RPC_URL) && !allowHttp) {
+  logger.error(
+    "[soroban] Insecure HTTP RPC configured in NEXT_PUBLIC_SOROBAN_RPC_URL; only localhost is allowed.",
+  );
+}
+
+export const server = new rpc.Server(RPC_URL, { allowHttp });
 
 /**
  * Smallest donation the contract accepts, in the token's base units. Mirrors
