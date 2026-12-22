@@ -66,7 +66,10 @@ describe("Soroban deployment configuration", () => {
 
   it("logs an invalid RPC URL in production", async () => {
     vi.stubEnv("NODE_ENV", "production");
-    vi.stubEnv("NEXT_PUBLIC_CONTRACT_ID", "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC");
+    vi.stubEnv(
+      "NEXT_PUBLIC_CONTRACT_ID",
+      "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+    );
     vi.stubEnv("NEXT_PUBLIC_SOROBAN_RPC_URL", "not-a-url");
 
     await loadConfig();

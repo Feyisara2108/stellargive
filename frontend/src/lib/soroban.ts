@@ -62,7 +62,11 @@ if (/^http:\/\//i.test(RPC_URL) && !allowHttp) {
   );
 }
 
-export const server = new rpc.Server(RPC_URL, { allowHttp });
+export const RPC_REQUEST_TIMEOUT_MS = 15_000;
+export const server = new rpc.Server(RPC_URL, {
+  allowHttp,
+  timeout: RPC_REQUEST_TIMEOUT_MS,
+});
 
 /**
  * Smallest donation the contract accepts, in the token's base units. Mirrors
@@ -150,7 +154,15 @@ async function simulateRead(
     .setTimeout(30)
     .build();
 
-  const sim = await server.simulateTransaction(tx);
+  let sim: Awaited<ReturnType<typeof server.simulateTransaction>>;
+  try {
+    sim = await server.simulateTransaction(tx);
+  } catch (error) {
+    if (error instanceof Error && /timeout|timed out/i.test(error.message)) {
+      throw new Error(`Network Error: ${error.message}`);
+    }
+    throw error;
+  }
   if (rpc.Api.isSimulationError(sim)) {
     throw options.simulationError?.(sim.error) ?? new Error(`Simulation failed: ${sim.error}`);
   }
@@ -280,7 +292,7 @@ async function fetchTotalCampaigns(): Promise<bigint> {
   const result = await simulateRead("get_total_campaigns", [], {
     missingResultMessage: "Failed to get total campaigns: no result",
   });
-  return BigInt(result);
+  return BigInt(result as string | number | bigint | boolean);
 }
 
 /**
