@@ -95,7 +95,7 @@ describe("submitTransactionWithKeypair", () => {
     const signedTx = mocks.sendTransaction.mock.calls[0][0];
     expect(signedTx.signatures).toHaveLength(1);
     const signature = signedTx.signatures[0];
-    expect(keypair.verify(signedTx.hash(), signature.signature())).toBe(true);
+    expect(keypair.verify(signedTx.hash(), signature.signature)).toBe(true);
   });
 
   it("invokes onHighGasWarning with the fee when it exceeds the threshold", async () => {

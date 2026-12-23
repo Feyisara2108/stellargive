@@ -3,11 +3,6 @@ import { render, screen, waitFor, fireEvent } from "@testing-library/react";
 import ActivityPage from "./page";
 import { makeDonationEvent } from "@/test/factories";
 
-// fromStroops is the only soroban export the page reaches (via @/lib/eventData).
-vi.mock("@/lib/soroban", () => ({
-  fromStroops: (stroops: bigint | string | number): string => BigInt(stroops).toString(),
-}));
-
 const replaceMock = vi.fn();
 let currentParams = new URLSearchParams();
 vi.mock("next/navigation", () => ({
@@ -26,6 +21,19 @@ vi.mock("@/hooks/useSoroban", async () =>
 vi.mock("@/components/Navbar", () => ({ Navbar: () => <div /> }));
 vi.mock("@/components/AddressLink", () => ({
   AddressLink: ({ address }: { address: string }) => <span>{address}</span>,
+}));
+vi.mock("./ActivityFeed", () => ({
+  ActivityFeed: ({ visible }: { visible: Array<{ id: string; data?: { amount?: bigint } }> }) => (
+    <div>
+      {visible.map((event) => (
+        <span key={event.id}>
+          {event.data?.amount
+            ? `${event.data.amount / 10_000_000n}.${(event.data.amount % 10_000_000n).toString().padStart(7, "0").replace(/0+$/, "")} XLM`
+            : ""}
+        </span>
+      ))}
+    </div>
+  ),
 }));
 
 import { useEvents } from "@/hooks/useSoroban";

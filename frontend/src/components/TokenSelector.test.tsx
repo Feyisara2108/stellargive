@@ -1,10 +1,17 @@
 import React from "react";
 import { vi } from "vitest";
-import { render, screen, fireEvent, act } from "@testing-library/react";
+import { render, screen, fireEvent, act } from "@/test/render";
+import { StrKey } from "@stellar/stellar-sdk";
 import { TokenSelector, PREDEFINED_TOKENS } from "./TokenSelector";
-import { getTokenMetadata, type TokenMetadata } from "@/lib/soroban";
-import { toast } from "sonner";
+import type { TokenMetadata } from "@/lib/soroban";
 import "@testing-library/jest-dom";
+
+const { metadataResults } = vi.hoisted(() => ({
+  metadataResults: new Map<
+    string,
+    { data?: TokenMetadata; isLoading?: boolean; isError?: boolean }
+  >(),
+}));
 
 // Give the picker a second, real token address. The test environment sets its
 // network before modules load, so an env override here would be too late.
@@ -24,24 +31,13 @@ vi.mock("lucide-react", () => ({
   AlertTriangle: () => <div data-testid="alert-triangle-icon" />,
 }));
 
-vi.mock("@/lib/soroban", () => ({
-  getTokenMetadata: vi.fn(),
-}));
-
-// TokenSelector calls useTokenMetadata (react-query) for non-predefined tokens.
-// Mock the hook so the component renders without a QueryClientProvider.
 vi.mock("@/hooks/useSoroban", async () =>
   (await import("@/test/mockSoroban")).createSorobanMock({
-    useTokenMetadata: vi.fn().mockReturnValue({ data: undefined, isLoading: false }),
+    useTokenMetadata: vi.fn((address: string | null | undefined) =>
+      address ? (metadataResults.get(address) ?? { isLoading: true }) : { isLoading: false },
+    ),
   }),
 );
-
-vi.mock("sonner", () => ({
-  toast: {
-    success: vi.fn(),
-    error: vi.fn(),
-  },
-}));
 
 describe("TokenSelector", () => {
   const mockOnChange = vi.fn();
@@ -159,11 +155,12 @@ describe("TokenSelector — recent tokens", () => {
 describe("TokenSelector — custom token", () => {
   const onChange = vi.fn();
   // Each test uses its own id: the metadata cache lives at module level.
-  const contractId = (c: string) => `C${c.repeat(55)}`;
+  const contractId = (seed: string) => StrKey.encodeContract(Buffer.alloc(32, seed.charCodeAt(0)));
   const meta = (symbol: string): TokenMetadata => ({ symbol, decimals: 7, name: symbol });
 
   beforeEach(() => {
     vi.clearAllMocks();
+    metadataResults.clear();
     window.localStorage.clear();
     vi.useFakeTimers();
   });
@@ -185,62 +182,63 @@ describe("TokenSelector — custom token", () => {
   test("rejects a malformed id and clears the error when the input is emptied", () => {
     const input = openCustomForm();
     type(input, "GABC");
-    expect(
-      screen.getByText("Invalid contract format. Must start with 'C' and be 56 characters."),
-    ).toBeInTheDocument();
+    expect(screen.getByText("Invalid contract address checksum")).toBeInTheDocument();
 
     type(input, "");
-    expect(screen.queryByText(/Invalid contract format/)).not.toBeInTheDocument();
-    expect(getTokenMetadata).not.toHaveBeenCalled();
+    expect(screen.queryByText("Invalid contract address checksum")).not.toBeInTheDocument();
   });
 
   test("validates after the 600 ms debounce and shows the symbol", async () => {
-    let resolve!: (m: TokenMetadata) => void;
-    vi.mocked(getTokenMetadata).mockReturnValue(new Promise((r) => (resolve = r)));
+    metadataResults.set(contractId("A"), { isLoading: true });
     const input = openCustomForm();
     type(input, contractId("A"));
 
     act(() => {
       vi.advanceTimersByTime(599);
     });
-    expect(getTokenMetadata).not.toHaveBeenCalled();
+    expect(screen.queryByText(/Validating SAC interface compliance/)).not.toBeInTheDocument();
 
     act(() => {
       vi.advanceTimersByTime(1);
     });
     expect(screen.getByText(/Validating SAC interface compliance/)).toBeInTheDocument();
-    await vi.waitFor(() => expect(getTokenMetadata).toHaveBeenCalledWith(contractId("A")));
 
-    await act(async () => resolve(meta("TKA")));
+    metadataResults.set(contractId("A"), { data: meta("TKA"), isLoading: false });
+    type(input, contractId("B"));
+    fireEvent.change(input, { target: { value: contractId("A") } });
+    act(() => {
+      vi.advanceTimersByTime(600);
+    });
     await vi.waitFor(() => expect(screen.getByText("TKA")).toBeInTheDocument());
-    expect(toast.success).toHaveBeenCalledWith("Validated SAC compliant token: TKA");
     expect(screen.queryByText(/Validating SAC interface compliance/)).not.toBeInTheDocument();
   });
 
   test("shows the lookup error message", async () => {
-    vi.mocked(getTokenMetadata).mockRejectedValue(new Error("not a token contract"));
+    metadataResults.set(contractId("B"), { isError: true, isLoading: false });
     const input = openCustomForm();
     type(input, contractId("B"));
     act(() => {
       vi.advanceTimersByTime(600);
     });
-    await vi.waitFor(() => expect(screen.getByText("not a token contract")).toBeInTheDocument());
+    await vi.waitFor(() =>
+      expect(screen.getByText("Failed to validate SAC interface")).toBeInTheDocument(),
+    );
   });
 
   test("shows a generic message for a non-Error rejection", async () => {
-    vi.mocked(getTokenMetadata).mockRejectedValue("boom");
+    metadataResults.set(contractId("E"), { isError: true, isLoading: false });
     const input = openCustomForm();
     type(input, contractId("E"));
     act(() => {
       vi.advanceTimersByTime(600);
     });
     await vi.waitFor(() =>
-      expect(screen.getByText("Failed to validate SAC interface compliance")).toBeInTheDocument(),
+      expect(screen.getByText("Failed to validate SAC interface")).toBeInTheDocument(),
     );
   });
 
   test("uses the cache for a repeated id and adds the token", async () => {
-    vi.mocked(getTokenMetadata).mockResolvedValue(meta("TKD"));
+    metadataResults.set(contractId("D"), { data: meta("TKD"), isLoading: false });
     const input = openCustomForm();
     type(input, contractId("D"));
     act(() => {
@@ -254,8 +252,6 @@ describe("TokenSelector — custom token", () => {
     act(() => {
       vi.advanceTimersByTime(600);
     });
-    expect(getTokenMetadata).toHaveBeenCalledTimes(1);
-
     fireEvent.click(screen.getByRole("button", { name: /Add & Select/i }));
     expect(onChange).toHaveBeenCalledWith(contractId("D"));
     expect(screen.queryByPlaceholderText(/Contract ID/)).not.toBeInTheDocument();

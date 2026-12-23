@@ -18,7 +18,6 @@ import {
   fundAccount,
   getCampaign,
   getEvents,
-  getSACBalance,
   initializeContract,
   Keypair,
   MIN_DONATION_STROOPS,
@@ -35,6 +34,7 @@ import {
   getDonorContribution,
   getOwner,
   getPlatformConfig,
+  getSACBalance,
   getTopDonors,
   getTotalCampaigns,
   RPC_URL,
@@ -65,7 +65,6 @@ async function setUpContractAdmin(): Promise<Keypair> {
   }
   return contractAdmin;
 }
-
 
 describe.skipIf(!RUN)("campaign read helpers on local network", () => {
   let admin: Keypair;

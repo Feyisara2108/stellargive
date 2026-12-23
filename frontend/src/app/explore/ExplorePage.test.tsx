@@ -71,8 +71,10 @@ vi.mock("../../hooks/useCampaignSearch", () => ({
 import ExplorePage from "./page";
 import { MockWalletProvider } from "@/components/MockWalletProvider";
 import { buildCampaign } from "@/test/factories";
-const replaceMock = vi.fn();
 let currentParams = new URLSearchParams();
+const replaceMock = vi.fn((url: string) => {
+  currentParams = new URLSearchParams(url.split("?")[1] ?? "");
+});
 vi.mock("next/navigation", () => ({
   useRouter: () => ({
     replace: replaceMock,
@@ -97,7 +99,7 @@ function renderPage() {
 }
 
 beforeEach(() => {
-  replaceMock.mockReset();
+  replaceMock.mockClear();
   currentParams = new URLSearchParams();
   mockState.campaigns = [];
   mockState.morePages = [];
@@ -207,7 +209,7 @@ describe("ExplorePage - Category counts (#1090)", () => {
       buildCampaign({ id: 3n, title: "Shouty Other", category: " Other " }),
       buildCampaign({ id: 4n, title: "Food One", category: "food" }),
     ];
-    renderPage();
+    const view = renderPage();
 
     const select = (await screen.findByLabelText("Select Category")) as HTMLSelectElement;
     const panel = screen.getByRole("tabpanel");
@@ -221,6 +223,11 @@ describe("ExplorePage - Category counts (#1090)", () => {
     expect(option("food")).toBe("Food (1)");
 
     fireEvent.change(select, { target: { value: "uncategorized" } });
+    view.rerender(
+      <MockWalletProvider>
+        <ExplorePage />
+      </MockWalletProvider>,
+    );
     await waitFor(() => {
       expect(screen.getAllByTestId("campaign-card")).toHaveLength(3);
     });

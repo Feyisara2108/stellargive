@@ -900,13 +900,3 @@ describe("DonateModal — disabled trigger reason", () => {
     expect(button.closest("[aria-describedby]")).toBeNull();
   });
 });
-
-  it("uses the full address and announces the new tab", () => {
-    render(<AddressLink address="GABC1234567890WXYZ" />);
-
-    expect(
-      screen.getByRole("link", {
-        name: /view account GABC1234567890WXYZ on StellarExpert \(opens in a new tab\)/i,
-      }),
-    ).toBeInTheDocument();
-  });

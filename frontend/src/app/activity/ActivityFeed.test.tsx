@@ -32,15 +32,25 @@ describe("ActivityFeed - event labels and bodies", () => {
 
     // Labels and bodies appear once in the desktop table and once in the mobile list.
     expect(screen.getAllByText("Donated")).toHaveLength(2);
-    expect(screen.getAllByText(/500 XLM donated by/)).toHaveLength(2);
-    expect(screen.getAllByText(/to Campaign #3/)).toHaveLength(2);
+    const donationAmounts = screen.getAllByText("500 XLM");
+    expect(donationAmounts).toHaveLength(2);
+    donationAmounts.forEach((amount) =>
+      expect(amount.parentElement).toHaveTextContent(/500 XLM\s+donated\s+by/),
+    );
+    donationAmounts.forEach((amount) =>
+      expect(amount.parentElement).toHaveTextContent("Campaign #3"),
+    );
 
     expect(screen.getAllByText("Created")).toHaveLength(2);
     expect(screen.getAllByText(/#4/).length).toBeGreaterThanOrEqual(2);
     expect(screen.getAllByText("200 XLM")).toHaveLength(2);
 
     expect(screen.getAllByText("Claimed")).toHaveLength(2);
-    expect(screen.getAllByText(/100 XLM claimed/).length).toBeGreaterThanOrEqual(2);
+    const claimAmounts = screen.getAllByText("100 XLM");
+    expect(claimAmounts).toHaveLength(2);
+    claimAmounts.forEach((amount) =>
+      expect(amount.parentElement).toHaveTextContent(/100 XLM\s+claimed/),
+    );
     expect(screen.getAllByText(/#5/).length).toBeGreaterThanOrEqual(2);
 
     expect(screen.getAllByText("unknown-topic").length).toBeGreaterThanOrEqual(2);
@@ -70,9 +80,7 @@ describe("ActivityFeed - malformed payloads", () => {
   ] as any[];
 
   it("renders placeholders instead of throwing on short or garbage payloads", () => {
-    expect(() =>
-      render(<ActivityFeed visible={payloads} showIndicator={false} />),
-    ).not.toThrow();
+    expect(() => render(<ActivityFeed visible={payloads} showIndicator={false} />)).not.toThrow();
 
     // Each of the five events is rendered twice (desktop table + mobile list).
     expect(screen.getAllByText("—").length).toBeGreaterThanOrEqual(10);
@@ -102,10 +110,7 @@ describe("ActivityFeed - transaction hashes", () => {
     const links = screen.getAllByRole("link");
     expect(links).toHaveLength(2);
     for (const link of links) {
-      expect(link).toHaveAttribute(
-        "href",
-        `https://stellar.expert/explorer/testnet/tx/${TX_HASH}`,
-      );
+      expect(link).toHaveAttribute("href", `https://stellar.expert/explorer/testnet/tx/${TX_HASH}`);
       expect(link).toHaveTextContent("abcdefgh...6789");
     }
   });
@@ -113,10 +118,12 @@ describe("ActivityFeed - transaction hashes", () => {
   it("renders N/A and no link when the hash is missing or too short", () => {
     render(
       <ActivityFeed
-        visible={[
-          { id: "no-hash", topic: "received", ledger: 10 },
-          { id: "short-hash", topic: "received", ledger: 11, txHash: "short" },
-        ] as any[]}
+        visible={
+          [
+            { id: "no-hash", topic: "received", ledger: 10 },
+            { id: "short-hash", topic: "received", ledger: 11, txHash: "short" },
+          ] as any[]
+        }
         showIndicator={false}
       />,
     );

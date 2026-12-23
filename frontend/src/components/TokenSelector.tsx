@@ -6,7 +6,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Loader2, Plus, Check, ChevronDown, Coins, AlertTriangle, ShieldCheck } from "lucide-react";
-import type { TokenMetadata } from "@/lib/soroban";
 import { useTokenMetadata } from "@/hooks/useSoroban";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { isValidContractAddress } from "@/lib/strkey";
@@ -34,43 +33,55 @@ export interface RecentToken {
   symbol: string;
 }
 
+const EMPTY_RECENT_TOKENS: RecentToken[] = [];
+
 function createRecentTokensStore() {
   let listeners: Array<() => void> = [];
-  
+  let snapshotRaw: string | null = null;
+  let snapshot = EMPTY_RECENT_TOKENS;
+
   return {
     subscribe(listener: () => void) {
       listeners.push(listener);
-      return () => {
-        listeners = listeners.filter(l => l !== listener);
-      };
+      return () => (listeners = listeners.filter((entry) => entry !== listener));
     },
     getSnapshot(): RecentToken[] {
-      if (typeof window === 'undefined') return [];
+      if (typeof window === "undefined") return EMPTY_RECENT_TOKENS;
       try {
-        const parsed: unknown = JSON.parse(window.localStorage.getItem(RECENT_TOKENS_KEY) ?? "[]");
-        if (!Array.isArray(parsed)) return [];
-        return parsed
-          .filter(
-            (t): t is RecentToken =>
-              !!t && typeof t.address === "string" && typeof t.symbol === "string",
-          )
-          .slice(0, MAX_RECENT_TOKENS);
+        const raw = window.localStorage.getItem(RECENT_TOKENS_KEY) ?? "[]";
+        if (raw !== snapshotRaw) {
+          snapshotRaw = raw;
+          const parsed: unknown = JSON.parse(raw);
+          snapshot = Array.isArray(parsed)
+            ? parsed
+                .filter(
+                  (t): t is RecentToken =>
+                    !!t && typeof t.address === "string" && typeof t.symbol === "string",
+                )
+                .slice(0, MAX_RECENT_TOKENS)
+            : EMPTY_RECENT_TOKENS;
+        }
+        return snapshot;
       } catch {
-        return [];
+        snapshotRaw = null;
+        snapshot = EMPTY_RECENT_TOKENS;
+        return snapshot;
       }
     },
     getServerSnapshot(): RecentToken[] {
-      return [];
+      return EMPTY_RECENT_TOKENS;
     },
     save(tokens: RecentToken[]) {
       try {
         if (tokens.length === 0) window.localStorage.removeItem(RECENT_TOKENS_KEY);
         else window.localStorage.setItem(RECENT_TOKENS_KEY, JSON.stringify(tokens));
-        listeners.forEach(l => l());
+        snapshotRaw = tokens.length === 0 ? "[]" : JSON.stringify(tokens);
+        snapshot = tokens.length === 0 ? EMPTY_RECENT_TOKENS : tokens;
+        listeners.forEach((listener) => listener());
       } catch {
         // Storage unavailable
       }
-    }
+    },
   };
 }
 
@@ -87,11 +98,11 @@ export function TokenSelector({ value, onChange, label, allowCustom = true }: To
   const [isOpen, setIsOpen] = useState(false);
   const [showCustom, setShowCustom] = useState(false);
   const [customAddress, setCustomAddress] = useState("");
-  
+
   const recentTokens = useSyncExternalStore(
     recentTokensStore.subscribe,
     recentTokensStore.getSnapshot,
-    recentTokensStore.getServerSnapshot
+    recentTokensStore.getServerSnapshot,
   );
 
   const debouncedCustomAddress = useDebouncedValue(customAddress, 600);
@@ -134,10 +145,10 @@ export function TokenSelector({ value, onChange, label, allowCustom = true }: To
       dynamicMeta?.symbol ??
       (address === value ? resolvedMeta?.symbol : undefined) ??
       `${address.slice(0, 4)}…${address.slice(-4)}`;
-    const next = [{ address, symbol: known }, ...recentTokens.filter((t) => t.address !== address)].slice(
-      0,
-      MAX_RECENT_TOKENS,
-    );
+    const next = [
+      { address, symbol: known },
+      ...recentTokens.filter((t) => t.address !== address),
+    ].slice(0, MAX_RECENT_TOKENS);
     recentTokensStore.save(next);
   };
 
@@ -156,11 +167,12 @@ export function TokenSelector({ value, onChange, label, allowCustom = true }: To
     setCustomAddress(address);
   };
 
-  const validationError = customAddress && !isValidContractAddress(customAddress)
-    ? "Invalid contract address checksum"
-    : isCustomError
-    ? "Failed to validate SAC interface"
-    : null;
+  const validationError =
+    customAddress && !isValidContractAddress(customAddress)
+      ? "Invalid contract address checksum"
+      : isCustomError
+        ? "Failed to validate SAC interface"
+        : null;
 
   const handleAddCustom = () => {
     if (customMeta && debouncedCustomAddress) {

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor, render } from "@/test/render";
 import userEvent from "@testing-library/user-event";
 import { AddressLink } from "./AddressLink";
 import * as useSorobanModule from "@/hooks/useSoroban";
@@ -14,6 +14,10 @@ const RESOLVED_NAME = "myname.stellar";
 
 beforeEach(() => {
   vi.restoreAllMocks();
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: { writeText: vi.fn() },
+  });
 });
 
 afterEach(() => {
@@ -142,6 +146,15 @@ describe("AddressLink — accessible label", () => {
     const link = screen.getByRole("link");
     expect(link).toHaveAttribute("title", FULL_ADDRESS);
   });
+
+  it("announces the full address and new tab in the accessible name", () => {
+    render(<AddressLink address={FULL_ADDRESS} />);
+    expect(
+      screen.getByRole("link", {
+        name: `View account ${FULL_ADDRESS} on StellarExpert (opens in a new tab)`,
+      }),
+    ).toBeInTheDocument();
+  });
 });
 
 describe("AddressLink — copy interaction", () => {
@@ -173,7 +186,9 @@ describe("AddressLink — copy interaction", () => {
 
   it("handles a failed clipboard write without throwing", async () => {
     const { toast } = await import("sonner");
-    const writeText = vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new Error("denied"));
+    const writeText = vi
+      .spyOn(navigator.clipboard, "writeText")
+      .mockRejectedValue(new Error("denied"));
     render(<AddressLink address={FULL_ADDRESS} />);
 
     fireEvent.click(screen.getByRole("button", { name: /copy address/i }));
@@ -225,12 +240,12 @@ describe("AddressLink — copy interaction", () => {
   });
 });
 
-  it("uses the full address and announces the new tab", () => {
-    render(<AddressLink address="GABC1234567890WXYZ" />);
+it("uses the full address and announces the new tab", () => {
+  render(<AddressLink address="GABC1234567890WXYZ" />);
 
-    expect(
-      screen.getByRole("link", {
-        name: /view account GABC1234567890WXYZ on StellarExpert \(opens in a new tab\)/i,
-      }),
-    ).toBeInTheDocument();
-  });
+  expect(
+    screen.getByRole("link", {
+      name: /view account GABC1234567890WXYZ on StellarExpert \(opens in a new tab\)/i,
+    }),
+  ).toBeInTheDocument();
+});
