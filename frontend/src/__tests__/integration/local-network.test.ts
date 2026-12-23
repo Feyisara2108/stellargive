@@ -18,6 +18,7 @@ import {
   fundAccount,
   getCampaign,
   getEvents,
+  getSACBalance,
   initializeContract,
   Keypair,
   MIN_DONATION_STROOPS,
@@ -25,6 +26,8 @@ import {
   pauseContract,
   refundExpired,
   unpauseContract,
+  waitForEvent,
+  waitForLedgerTime,
   waitForRpc,
 } from "./helpers";
 import {
@@ -287,28 +290,29 @@ describe.skipIf(!RUN)("local Stellar network integration", () => {
   }, 120_000);
 
   it("reads struct-shaped donation events via getEvents", async () => {
-    // Give the RPC a moment to index the donation event.
-    await new Promise((r) => setTimeout(r, 3000));
+    const eventCampaignId = await createCampaign(admin, {
+      title: "Donation Event Integration Campaign",
+      targetAmount: 50_000_000_000n,
+    });
+    await donate(donor, eventCampaignId, MIN_DONATION_STROOPS, "event integration");
 
-    const events = await getEvents(50);
-    const donation = events.find(
+    const donation = await waitForEvent(
       (e) =>
         e.topic === "received" &&
-        getCampaignId(e) === campaignId.toString() &&
+        getCampaignId(e) === eventCampaignId.toString() &&
         getEventField(e, "donor") === donor.publicKey(),
     );
 
-    expect(donation, "expected a DonationEvent for the test donation").toBeTruthy();
-    const payload = getEventPayload(donation!);
+    const payload = getEventPayload(donation);
     expect(payload).not.toBeNull();
     expect(Array.isArray(payload)).toBe(false);
     expect(payload).toMatchObject({
-      campaign_id: campaignId,
+      campaign_id: eventCampaignId,
       donor: donor.publicKey(),
       amount: MIN_DONATION_STROOPS,
     });
     expect(payload!.accepted_token).toBeTruthy();
-  }, 120_000);
+  }, 180_000);
 
   it("cancels and refunds through claim_refund", async () => {
     const refundCampaignId = await createCampaign(admin, {
@@ -339,14 +343,10 @@ describe.skipIf(!RUN)("local Stellar network integration", () => {
     expect(after.status).toBe("Claimed");
     expect(after.raised_amount).toBe(0n);
 
-    // Give the RPC a moment to index the claim event.
-    await new Promise((r) => setTimeout(r, 3000));
-    const events = await getEvents(50);
-    const claimEvent = events.find(
+    const claimEvent = await waitForEvent(
       (e) => e.topic === "autoclaimed" && getCampaignId(e) === fundedId.toString(),
     );
-    expect(claimEvent, "expected an autoclaimed event for the funded campaign").toBeTruthy();
-    expect(getEventPayload(claimEvent!)).not.toBeNull();
+    expect(getEventPayload(claimEvent)).not.toBeNull();
   }, 180_000);
 
   it("rejects claim_funds when campaign is Active and below target before deadline", async () => {
@@ -489,16 +489,8 @@ describe.skipIf(!RUN)("local Stellar network integration", () => {
       "A refund is not available for this campaign yet.",
     );
 
-    // Poll getLatestLedger close time until ledger time is past the deadline
-    const pollStart = Date.now();
-    while (Date.now() - pollStart < 120_000) {
-      const latest = await server.getLatestLedger();
-      const closeTime = BigInt(latest.closeTime);
-      if (closeTime > deadline) {
-        break;
-      }
-      await new Promise((r) => setTimeout(r, 1000));
-    }
+    // Wait until ledger close time is past the deadline
+    await waitForLedgerTime(deadline);
 
     const beforeRefund = await getCampaign(expiredCampaignId);
     expect(beforeRefund.raised_amount).toBe(MIN_DONATION_STROOPS);

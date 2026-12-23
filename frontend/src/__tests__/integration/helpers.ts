@@ -16,6 +16,7 @@ import {
   RPC_URL,
   server,
   submitTransactionWithKeypair,
+  type SorobanEvent,
 } from "@/lib/soroban";
 import { CONTRACT_ERROR_CODES, getContractErrorCode } from "@/lib/contractErrors";
 
@@ -41,6 +42,74 @@ export async function waitForRpc(timeoutMs = 120_000): Promise<void> {
     await new Promise((r) => setTimeout(r, 2000));
   }
   throw new Error(`Soroban RPC at ${RPC_URL} did not become ready within ${timeoutMs}ms`);
+}
+
+export async function waitForEvent(
+  predicate: (event: SorobanEvent) => boolean,
+  {
+    timeoutMs = 30_000,
+    intervalMs = 1_000,
+    limit = 50,
+  }: { timeoutMs?: number; intervalMs?: number; limit?: number } = {},
+): Promise<SorobanEvent> {
+  const start = Date.now();
+  let lastError: unknown;
+  let lastEventCount = 0;
+
+  while (Date.now() - start < timeoutMs) {
+    try {
+      const events = await getEvents(limit);
+      lastEventCount = events.length;
+      lastError = undefined;
+      const match = events.find(predicate);
+      if (match) return match;
+    } catch (err) {
+      lastError = err;
+    }
+    const remaining = timeoutMs - (Date.now() - start);
+    if (remaining <= 0) break;
+    await new Promise((r) => setTimeout(r, Math.min(intervalMs, remaining)));
+  }
+
+  const errorDetail = lastError
+    ? ` (last error: ${lastError instanceof Error ? lastError.message : String(lastError)})`
+    : "";
+  throw new Error(
+    `Timed out after ${timeoutMs}ms waiting for matching contract event (limit=${limit}, last batch=${lastEventCount})${errorDetail}`,
+  );
+}
+
+export async function waitForLedgerTime(
+  deadline: bigint,
+  { timeoutMs = 120_000, intervalMs = 1_000 }: { timeoutMs?: number; intervalMs?: number } = {},
+): Promise<bigint> {
+  const start = Date.now();
+  let lastCloseTime: bigint | undefined;
+  let lastError: unknown;
+
+  while (Date.now() - start < timeoutMs) {
+    try {
+      const latest = await server.getLatestLedger();
+      const closeTime = BigInt(latest.closeTime);
+      lastCloseTime = closeTime;
+      lastError = undefined;
+      if (closeTime > deadline) {
+        return closeTime;
+      }
+    } catch (err) {
+      lastError = err;
+    }
+    const remaining = timeoutMs - (Date.now() - start);
+    if (remaining <= 0) break;
+    await new Promise((r) => setTimeout(r, Math.min(intervalMs, remaining)));
+  }
+
+  const errorDetail = lastError
+    ? ` (last error: ${lastError instanceof Error ? lastError.message : String(lastError)})`
+    : "";
+  throw new Error(
+    `Timed out after ${timeoutMs}ms waiting for ledger close time to pass ${deadline} (last closeTime=${lastCloseTime ?? "unknown"})${errorDetail}`,
+  );
 }
 
 export async function fundAccount(publicKey: string): Promise<void> {
@@ -88,10 +157,7 @@ export function buildCreateCampaignArgs(params: {
   const beneficiaries = params.beneficiaries ?? [[params.beneficiary, 10000] as [string, number]];
   const beneficiariesVal = xdr.ScVal.scvVec(
     beneficiaries.map(([address, shareBps]) =>
-      xdr.ScVal.scvVec([
-        new Address(address).toScVal(),
-        nativeToScVal(shareBps, { type: "u32" }),
-      ]),
+      xdr.ScVal.scvVec([new Address(address).toScVal(), nativeToScVal(shareBps, { type: "u32" })]),
     ),
   );
 

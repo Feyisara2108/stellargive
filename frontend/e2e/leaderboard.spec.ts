@@ -1,7 +1,8 @@
 import fs from "fs";
 import { test, expect, type Page } from "@playwright/test";
 import { Address, Keypair, nativeToScVal, xdr } from "@stellar/stellar-sdk";
-import type { RpcRequestBody } from "./support/xdr";
+import { ok } from "./support/rpc-mock";
+import { field, type RpcRequestBody } from "./support/xdr";
 
 /**
  * E2E: donor leaderboard (#1158).
@@ -26,16 +27,37 @@ const CAROL = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 23)).publicKey();
 const DAVE = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 24)).publicKey();
 const ZERO_ADDRESS = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
 
-const XLM = 10_000_000n;
+const XLM_TOKEN = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
+const USDC_TOKEN = "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA";
+
+const TOKEN_METADATA: Record<string, { symbol: string; decimals: number }> = {
+  [XLM_TOKEN]: { symbol: "XLM", decimals: 7 },
+  [USDC_TOKEN]: { symbol: "USDC", decimals: 7 },
+};
+
+const TOKEN_UNIT = 10_000_000n;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-const DONATIONS: { donor: string; xlm: bigint; campaignId: number; daysAgo: number }[] = [
-  { donor: ALICE, xlm: 100n, campaignId: 1, daysAgo: 90 },
-  { donor: BOB, xlm: 30n, campaignId: 1, daysAgo: 15 },
-  { donor: BOB, xlm: 20n, campaignId: 2, daysAgo: 2 },
-  { donor: CAROL, xlm: 40n, campaignId: 3, daysAgo: 2 },
-  { donor: DAVE, xlm: 5n, campaignId: 1, daysAgo: 2 },
-  { donor: ZERO_ADDRESS, xlm: 500n, campaignId: 1, daysAgo: 2 },
+interface DonationSeed {
+  donor: string;
+  amount: bigint;
+  campaignId: number;
+  daysAgo: number;
+  token?: string;
+}
+
+const DONATIONS: DonationSeed[] = [
+  { donor: ALICE, amount: 100n, campaignId: 1, daysAgo: 90 },
+  { donor: BOB, amount: 30n, campaignId: 1, daysAgo: 15 },
+  { donor: BOB, amount: 20n, campaignId: 2, daysAgo: 2 },
+  { donor: CAROL, amount: 40n, campaignId: 3, daysAgo: 2 },
+  { donor: DAVE, amount: 5n, campaignId: 1, daysAgo: 2 },
+  { donor: ZERO_ADDRESS, amount: 500n, campaignId: 1, daysAgo: 2 },
+];
+
+const USDC_DONATIONS: DonationSeed[] = [
+  { donor: DAVE, amount: 50n, campaignId: 1, daysAgo: 2, token: USDC_TOKEN },
+  { donor: CAROL, amount: 15n, campaignId: 2, daysAgo: 2, token: USDC_TOKEN },
 ];
 
 function sym(s: string) {
@@ -46,12 +68,29 @@ function struct(fields: [string, xdr.ScVal][]): xdr.ScVal {
   return xdr.ScVal.scvMap(fields.map(([k, v]) => new xdr.ScMapEntry({ key: sym(k), val: v })));
 }
 
+function decodeTokenInvocation(txXdr: string): { contractId: string; fn: string } | null {
+  try {
+    const env = xdr.TransactionEnvelope.fromXDR(txXdr, "base64");
+    const operations = field(field(field(env, "v1"), "tx"), "operations") as unknown[];
+    const body = field(operations[0], "body");
+    const hostFunction = field(field(body, "invokeHostFunctionOp"), "hostFunction");
+    const ic = field(hostFunction, "invokeContract");
+    const contractId = Address.fromScAddress(
+      field(ic, "contractAddress") as xdr.ScAddress,
+    ).toString();
+    return { contractId, fn: String(field(ic, "functionName")) };
+  } catch {
+    return null;
+  }
+}
+
 /** A `donation`/`received` event as returned by the raw `getEvents` RPC method. */
-function receivedEvent(index: number, d: (typeof DONATIONS)[number]) {
+function receivedEvent(index: number, d: DonationSeed) {
   const value = struct([
     ["campaign_id", nativeToScVal(BigInt(d.campaignId), { type: "u64" })],
     ["donor", new Address(d.donor).toScVal()],
-    ["amount", nativeToScVal(d.xlm * XLM, { type: "i128" })],
+    ["amount", nativeToScVal(d.amount * TOKEN_UNIT, { type: "i128" })],
+    ["accepted_token", new Address(d.token ?? XLM_TOKEN).toScVal()],
   ]);
 
   return {
@@ -70,7 +109,12 @@ function receivedEvent(index: number, d: (typeof DONATIONS)[number]) {
   };
 }
 
-async function mockSorobanRPC(page: Page, options: { failEvents?: boolean } = {}) {
+async function mockSorobanRPC(
+  page: Page,
+  options: { failEvents?: boolean; donations?: DonationSeed[] } = {},
+) {
+  const donations = options.donations ?? DONATIONS;
+
   // Donor rows try to resolve a display name via Stellar Expert; keep it offline.
   await page.route("**/api.stellar.expert/**", (route) =>
     route.fulfill({ status: 404, contentType: "application/json", body: "{}" }),
@@ -91,8 +135,40 @@ async function mockSorobanRPC(page: Page, options: { failEvents?: boolean } = {}
         body: JSON.stringify({ jsonrpc: "2.0", id, result }),
       });
 
+    if (method === "getHealth") {
+      return respond({
+        status: "healthy",
+        oldestLedger: 1,
+        latestLedger: 1000,
+        ledgerRetentionWindow: 1000,
+      });
+    }
+
     if (method === "getLatestLedger") {
       return respond({ id: "latest", protocolVersion: 22, sequence: 1000 });
+    }
+
+    if (method === "simulateTransaction") {
+      const call = decodeTokenInvocation(body.params?.transaction ?? "");
+      const meta = call ? TOKEN_METADATA[call.contractId] : undefined;
+      if (call && meta && (call.fn === "symbol" || call.fn === "name")) {
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify(
+            ok(id ?? 0, nativeToScVal(meta.symbol, { type: "string" }).toXDR("base64")),
+          ),
+        });
+      }
+      if (call && meta && call.fn === "decimals") {
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify(
+            ok(id ?? 0, nativeToScVal(meta.decimals, { type: "u32" }).toXDR("base64")),
+          ),
+        });
+      }
     }
 
     if (method === "getEvents") {
@@ -108,7 +184,7 @@ async function mockSorobanRPC(page: Page, options: { failEvents?: boolean } = {}
         });
       }
       return respond({
-        events: DONATIONS.map((d, i) => receivedEvent(i, d)),
+        events: donations.map((d, i) => receivedEvent(i, d)),
         latestLedger: 1000,
         oldestLedger: 0,
         latestLedgerCloseTime: String(Math.floor(Date.now() / 1000)),
@@ -162,7 +238,8 @@ test.describe("Leaderboard (/leaderboard)", () => {
 
     // Summary stats cover only the ranked donors: 100 + 50 + 40 + 5.
     await expect(page.getByText("Donors ranked")).toBeVisible();
-    await expect(page.getByText("195 XLM", { exact: true })).toBeVisible();
+    const totals = page.getByRole("list", { name: "Total donated per token" });
+    await expect(totals.getByText("195 XLM", { exact: true })).toBeVisible();
   });
 
   test("monthly range drops donations older than 30 days and re-ranks", async ({ page }) => {
@@ -260,11 +337,55 @@ test.describe("Leaderboard (/leaderboard)", () => {
     await expect(page.locator("#rank-3")).toContainText("(You)");
   });
 
+  test("switches the ranking when another token is selected", async ({ page }) => {
+    await mockSorobanRPC(page, { donations: [...DONATIONS, ...USDC_DONATIONS] });
+    await page.goto("/leaderboard");
+
+    // XLM has the most donors (4 vs 2), so it is selected by default.
+    await expectRanking(page, [ALICE, BOB, CAROL, DAVE]);
+
+    const totals = page.getByRole("list", { name: "Total donated per token" });
+    await expect(totals.getByText("195 XLM", { exact: true })).toBeVisible();
+    await expect(totals.getByText("65 USDC", { exact: true })).toBeVisible();
+
+    const tokenGroup = page.getByRole("group", { name: "Rank by token" });
+    await expect(tokenGroup.getByRole("button", { name: "XLM" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await expect(tokenGroup.getByRole("button", { name: "USDC" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+
+    await tokenGroup.getByRole("button", { name: "USDC" }).click();
+
+    await expect(page).toHaveURL(new RegExp(`/leaderboard\\?range=all&token=${USDC_TOKEN}`));
+    await expect(tokenGroup.getByRole("button", { name: "USDC" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await expect(tokenGroup.getByRole("button", { name: "XLM" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+
+    await expectRanking(page, [DAVE, CAROL]);
+    const rows = page.getByRole("list", { name: "Donor leaderboard" }).getByRole("listitem");
+    await expect(rows).toHaveCount(2);
+    await expect(rows.nth(0)).toContainText("50 USDC");
+    await expect(rows.nth(1)).toContainText("15 USDC");
+
+    // Switching back restores the XLM leaderboard.
+    await tokenGroup.getByRole("button", { name: "XLM" }).click();
+    await expectRanking(page, [ALICE, BOB, CAROL, DAVE]);
+  });
+
   test("shows an error state when the events cannot be loaded", async ({ page }) => {
     await mockSorobanRPC(page, { failEvents: true });
     await page.goto("/leaderboard");
 
-    await expect(page.getByText("Unable to load on-chain events.")).toBeVisible({
+    await expect(page.getByText("Unable to load on-chain events")).toBeVisible({
       timeout: 30_000,
     });
     await expect(page.getByRole("button", { name: /Export CSV/i })).toHaveCount(0);

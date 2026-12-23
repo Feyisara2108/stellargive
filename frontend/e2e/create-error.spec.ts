@@ -125,51 +125,78 @@ test.describe("Create Campaign — RPC failure path", () => {
   test("surfaces the mapped error and keeps the user on the review step", async ({ page }) => {
     await page.goto("/");
 
-    await page
-      .getByRole("button", { name: /Start a Campaign/i })
-      .first()
-      .click();
-    await expect(page.getByRole("heading", { name: /Create Relief Campaign/i })).toBeVisible();
+    await page.getByRole("button", { name: "Start a Campaign", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Create Relief Campaign", exact: true });
+    await expect(dialog).toBeVisible();
+    await expect(
+      dialog.getByRole("heading", { name: "Create Relief Campaign", exact: true }),
+    ).toBeVisible();
 
     // Step 1: Details
-    await page.getByLabel(/Campaign Title/i).fill("Flood Relief 2024");
-    await page
-      .getByLabel(/Campaign Description/i)
+    await expect(
+      dialog.getByRole("heading", { name: "Step 1 of 3: Details", exact: true }),
+    ).toBeVisible();
+    await dialog.getByLabel("Campaign Title", { exact: true }).fill("Flood Relief 2024");
+    await dialog
+      .getByLabel("Campaign Description", { exact: true })
       .fill("Emergency relief support for families affected by flooding.");
-    await page.getByRole("button", { name: /Continue/i }).click();
+    await dialog.getByRole("button", { name: "Continue", exact: true }).click();
 
     // Step 2: Funding
-    await expect(page.getByText(/Step 2 of 3/i)).toBeVisible();
-    await page.getByLabel(/Beneficiary Address/i).fill(VALID_BENEFICIARY);
-    await page.getByLabel(/Target/i).fill("10");
-    await page.getByLabel(/Duration/i).fill("30");
-    await page.getByRole("button", { name: /Continue/i }).click();
+    await expect(
+      dialog.getByRole("heading", { name: "Step 2 of 3: Funding", exact: true }),
+    ).toBeVisible();
+    await dialog.getByLabel("Beneficiary Address", { exact: true }).fill(VALID_BENEFICIARY);
+    await dialog.getByLabel("Target (XLM)", { exact: true }).fill("10");
+    await dialog.getByLabel("Duration (Days)", { exact: true }).fill("30");
+    await dialog.getByRole("button", { name: "Continue", exact: true }).click();
 
     // Step 3: Review — submit into the mocked RPC failure.
-    await expect(page.getByText(/Step 3 of 3/i)).toBeVisible();
-    await page.getByRole("button", { name: /Launch Campaign/i }).click();
+    await expect(
+      dialog.getByRole("heading", { name: "Step 3 of 3: Review", exact: true }),
+    ).toBeVisible();
+    await dialog.getByRole("button", { name: "Launch Campaign", exact: true }).click();
 
     // The mapped send failure is surfaced as a toast.
-    await expect(page.getByText(/Network error\. Please try again\./i)).toBeVisible({
+    await expect(page.getByText("Network error. Please try again.", { exact: true })).toBeVisible({
       timeout: 15_000,
     });
 
     // No success navigation and no explorer affordance.
     await expect(page).toHaveURL("/");
     await expect(page).not.toHaveURL(/\/campaign\/\d+/);
-    await expect(page.getByRole("button", { name: /View Explorer/i })).toHaveCount(0);
-    await expect(page.locator('a[href*="stellar.expert"]')).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "View Explorer", exact: true })).toHaveCount(0);
+    await expect(dialog.locator('a[href*="stellar.expert"]')).toHaveCount(0);
+    await expect(page.locator('a[href*="stellar.expert/"][href*="/tx/"]')).toHaveCount(0);
 
-    // The wizard stays on the review step with everything the user typed, so they can retry.
-    await expect(page.getByText(/Step 3 of 3/i)).toBeVisible();
-    await expect(page.getByRole("button", { name: /Launch Campaign/i })).toBeEnabled();
+    // The dialog stays open on the review step with everything the user typed, so they can retry.
+    await expect(dialog).toBeVisible();
+    await expect(
+      dialog.getByRole("heading", { name: "Step 3 of 3: Review", exact: true }),
+    ).toBeVisible();
+    await expect(
+      dialog.getByRole("button", { name: "Launch Campaign", exact: true }),
+    ).toBeEnabled();
 
-    await page.getByRole("button", { name: /Back/i }).click();
-    await expect(page.getByLabel(/Beneficiary Address/i)).toHaveValue(VALID_BENEFICIARY);
-    await expect(page.getByLabel(/Target/i)).toHaveValue("10");
-    await expect(page.getByLabel(/Duration/i)).toHaveValue("30");
+    await dialog.getByRole("button", { name: "Back", exact: true }).click();
+    await expect(
+      dialog.getByRole("heading", { name: "Step 2 of 3: Funding", exact: true }),
+    ).toBeVisible();
+    await expect(dialog.getByLabel("Beneficiary Address", { exact: true })).toHaveValue(
+      VALID_BENEFICIARY,
+    );
+    await expect(dialog.getByLabel("Target (XLM)", { exact: true })).toHaveValue("10");
+    await expect(dialog.getByLabel("Duration (Days)", { exact: true })).toHaveValue("30");
 
-    await page.getByRole("button", { name: /Back/i }).click();
-    await expect(page.getByLabel(/Campaign Title/i)).toHaveValue("Flood Relief 2024");
+    await dialog.getByRole("button", { name: "Back", exact: true }).click();
+    await expect(
+      dialog.getByRole("heading", { name: "Step 1 of 3: Details", exact: true }),
+    ).toBeVisible();
+    await expect(dialog.getByLabel("Campaign Title", { exact: true })).toHaveValue(
+      "Flood Relief 2024",
+    );
+    await expect(dialog.getByLabel("Campaign Description", { exact: true })).toHaveValue(
+      "Emergency relief support for families affected by flooding.",
+    );
   });
 });
