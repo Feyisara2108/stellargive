@@ -30,6 +30,7 @@ import {
   TRANSACTION_CONFIRMATION_MARGIN_MS,
   TransactionTimeoutError,
 } from "@/lib/soroban";
+import { mapTransactionError } from "@/lib/contractErrors";
 
 let keypair: Keypair;
 
@@ -83,5 +84,37 @@ describe("submitTransaction confirmation polling (#1054)", () => {
       hash: "timeout-test-hash",
     });
     expect(mocks.getTransaction).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("Soroban RPC request timeout", () => {
+  it("configures the SDK timeout and maps timed-out reads to the network error", async () => {
+    vi.resetModules();
+    const sdk = await import("@stellar/stellar-sdk");
+    const soroban = await import("@/lib/soroban");
+
+    expect(soroban.RPC_REQUEST_TIMEOUT_MS).toBe(15_000);
+    expect(sdk.rpc.Server).toHaveBeenLastCalledWith(soroban.RPC_URL, {
+      allowHttp: true,
+      timeout: soroban.RPC_REQUEST_TIMEOUT_MS,
+    });
+
+    mocks.simulateTransaction.mockImplementation(
+      () =>
+        new Promise((_, reject) => {
+          setTimeout(
+            () => reject(new Error(`timeout of ${soroban.RPC_REQUEST_TIMEOUT_MS}ms exceeded`)),
+            soroban.RPC_REQUEST_TIMEOUT_MS,
+          );
+        }),
+    );
+    const read = soroban.getOwner().catch((error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(soroban.RPC_REQUEST_TIMEOUT_MS - 1);
+    expect(mocks.simulateTransaction).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(1);
+    const caught = await read;
+
+    expect(caught).toBeInstanceOf(Error);
+    expect(mapTransactionError(caught)).toBe("Network error. Please try again.");
   });
 });

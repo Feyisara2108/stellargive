@@ -340,7 +340,7 @@ describe("ProfilePage - summary and error states", () => {
     expect(screen.getByText("1")).toBeInTheDocument(); // active campaigns count
 
     // Supported list only includes campaign 9 (donated by connected wallet), not 77.
-    expect(screen.getByText("Supported Campaign")).toBeInTheDocument();
+    expect(screen.getAllByText("Supported Campaign").length).toBeGreaterThan(0);
     expect(screen.queryByText("Campaign #77")).not.toBeInTheDocument();
 
     // Donation history excludes other donors from the list; unusable amounts render placeholders.

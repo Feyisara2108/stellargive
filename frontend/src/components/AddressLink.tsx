@@ -56,6 +56,7 @@ export function AddressLink({ address, network, className }: AddressLinkProps) {
         href={href}
         target="_blank"
         rel="noopener noreferrer"
+        aria-label={`View account ${address} on StellarExpert (opens in a new tab)`}
         className="inline-flex items-center gap-1 hover:text-primary transition-colors"
         title={address}
       >

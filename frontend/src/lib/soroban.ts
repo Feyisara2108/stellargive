@@ -43,7 +43,30 @@ export {
   WRONG_NETWORK_MESSAGE,
 } from "./network";
 
-export const server = new rpc.Server(RPC_URL, { allowHttp: true });
+/** A read-only simulation does not need a real account to invoke a contract. */
+const READ_ONLY_ACCOUNT_ID = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
+
+export function isLocalRpcUrl(url: string): boolean {
+  try {
+    const hostname = new URL(url).hostname;
+    return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]";
+  } catch {
+    return false;
+  }
+}
+
+const allowHttp = /^http:\/\//i.test(RPC_URL) && isLocalRpcUrl(RPC_URL);
+if (/^http:\/\//i.test(RPC_URL) && !allowHttp) {
+  logger.error(
+    "[soroban] Insecure HTTP RPC configured in NEXT_PUBLIC_SOROBAN_RPC_URL; only localhost is allowed.",
+  );
+}
+
+export const RPC_REQUEST_TIMEOUT_MS = 15_000;
+export const server = new rpc.Server(RPC_URL, {
+  allowHttp,
+  timeout: RPC_REQUEST_TIMEOUT_MS,
+});
 
 /**
  * Smallest donation the contract accepts, in the token's base units. Mirrors
@@ -105,6 +128,51 @@ export interface SorobanEvent {
   timestamp?: string | number;
 }
 
+interface SimulateReadOptions {
+  contractId?: string;
+  missingResultMessage?: string;
+  allowMissingResult?: boolean;
+  simulationError?: (error: string) => Error;
+}
+
+async function simulateRead(
+  method: string,
+  args: xdr.ScVal[],
+  options: SimulateReadOptions = {},
+): Promise<unknown | undefined> {
+  const tx = new TransactionBuilder(new Account(READ_ONLY_ACCOUNT_ID, "0"), {
+    fee: "100",
+    networkPassphrase: NETWORK_PASSPHRASE,
+  })
+    .addOperation(
+      Operation.invokeContractFunction({
+        contract: options.contractId ?? CONTRACT_ID,
+        function: method,
+        args,
+      }),
+    )
+    .setTimeout(30)
+    .build();
+
+  let sim: Awaited<ReturnType<typeof server.simulateTransaction>>;
+  try {
+    sim = await server.simulateTransaction(tx);
+  } catch (error) {
+    if (error instanceof Error && /timeout|timed out/i.test(error.message)) {
+      throw new Error(`Network Error: ${error.message}`);
+    }
+    throw error;
+  }
+  if (rpc.Api.isSimulationError(sim)) {
+    throw options.simulationError?.(sim.error) ?? new Error(`Simulation failed: ${sim.error}`);
+  }
+  if (!sim.result) {
+    if (options.allowMissingResult) return undefined;
+    throw new Error(options.missingResultMessage ?? `Failed to read ${method}: no result`);
+  }
+  return scValToNative(sim.result.retval);
+}
+
 function parseCampaign(native: NativeCampaign): Campaign {
   const bens = native.beneficiaries.map(([address, share]) => ({ address, share }));
   return {
@@ -157,32 +225,13 @@ const CAMPAIGN_NOT_FOUND_PATTERN = new RegExp(
 );
 
 export async function getCampaign(id: bigint): Promise<Campaign> {
-  const tx = new TransactionBuilder(
-    new Account("GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF", "0"),
-    {
-      fee: "100",
-      networkPassphrase: NETWORK_PASSPHRASE,
-    },
-  )
-    .addOperation(
-      Operation.invokeContractFunction({
-        contract: CONTRACT_ID,
-        function: "get_campaign",
-        args: [nativeToScVal(id, { type: "u64" })],
-      }),
-    )
-    .setTimeout(30)
-    .build();
-
-  const sim = await server.simulateTransaction(tx);
-  if (rpc.Api.isSimulationError(sim)) {
-    if (CAMPAIGN_NOT_FOUND_PATTERN.test(sim.error)) {
-      throw new CampaignNotFoundError(id);
-    }
-    throw new Error(`Simulation failed: ${sim.error}`);
-  }
-  if (!sim.result) throw new Error("Failed to get campaign: no result");
-  const result = scValToNative(sim.result.retval);
+  const result = await simulateRead("get_campaign", [nativeToScVal(id, { type: "u64" })], {
+    missingResultMessage: "Failed to get campaign: no result",
+    simulationError: (error) =>
+      CAMPAIGN_NOT_FOUND_PATTERN.test(error)
+        ? new CampaignNotFoundError(id)
+        : new Error(`Simulation failed: ${error}`),
+  });
   if (!isNativeCampaign(result)) throw new Error("Invalid campaign result");
   return parseCampaign(result);
 }
@@ -196,42 +245,12 @@ export async function getRecentCampaigns(limit = 20, offset = 0): Promise<Campai
   while (campaigns.length < limit) {
     const fetchLimit = Math.min(batchSize, limit - campaigns.length);
 
-    const tx = new TransactionBuilder(
-      new Account("GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF", "0"),
-      {
-        fee: "100",
-        networkPassphrase: NETWORK_PASSPHRASE,
-      },
-    )
-      .addOperation(
-        Operation.invokeContractFunction({
-          contract: CONTRACT_ID,
-          function: "get_campaigns_paged",
-          args: [
-            nativeToScVal(currentOffset, { type: "u64" }),
-            nativeToScVal(fetchLimit, { type: "u32" }),
-          ],
-        }),
-      )
-      .setTimeout(30)
-      .build();
-
     try {
-      const sim = await server.simulateTransaction(tx);
-      if (rpc.Api.isSimulationError(sim)) {
-        if (campaigns.length === 0) {
-          throw new Error(`Simulation failed: ${sim.error}`);
-        }
-        break;
-      }
-      if (!sim.result) {
-        if (campaigns.length === 0) {
-          throw new Error("Failed to get campaigns: no result");
-        }
-        break;
-      }
-
-      const result = scValToNative(sim.result.retval);
+      const result = await simulateRead(
+        "get_campaigns_paged",
+        [nativeToScVal(currentOffset, { type: "u64" }), nativeToScVal(fetchLimit, { type: "u32" })],
+        { missingResultMessage: "Failed to get campaigns: no result" },
+      );
       if (!Array.isArray(result) || !result.every(isNativeCampaign)) {
         throw new Error("Invalid campaign batch result");
       }
@@ -260,29 +279,9 @@ export async function getRecentCampaigns(limit = 20, offset = 0): Promise<Campai
 
 /** Loads all campaigns created by `creator`, regardless of their age. */
 export async function getCampaignsByCreator(creator: string): Promise<Campaign[]> {
-  const tx = new TransactionBuilder(
-    new Account("GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF", "0"),
-    {
-      fee: "100",
-      networkPassphrase: NETWORK_PASSPHRASE,
-    },
-  )
-    .addOperation(
-      Operation.invokeContractFunction({
-        contract: CONTRACT_ID,
-        function: "get_campaigns_by_creator",
-        args: [new Address(creator).toScVal()],
-      }),
-    )
-    .setTimeout(30)
-    .build();
-
-  const sim = await server.simulateTransaction(tx);
-  if (rpc.Api.isSimulationError(sim)) {
-    throw new Error(`Simulation failed: ${sim.error}`);
-  }
-  if (!sim.result) throw new Error("Failed to get creator campaigns: no result");
-  const result = scValToNative(sim.result.retval);
+  const result = await simulateRead("get_campaigns_by_creator", [new Address(creator).toScVal()], {
+    missingResultMessage: "Failed to get creator campaigns: no result",
+  });
   if (!Array.isArray(result) || !result.every(isNativeCampaign)) {
     throw new Error("Invalid creator campaigns result");
   }
@@ -290,30 +289,10 @@ export async function getCampaignsByCreator(creator: string): Promise<Campaign[]
 }
 
 async function fetchTotalCampaigns(): Promise<bigint> {
-  const tx = new TransactionBuilder(
-    new Account("GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF", "0"),
-    {
-      fee: "100",
-      networkPassphrase: NETWORK_PASSPHRASE,
-    },
-  )
-    .addOperation(
-      Operation.invokeContractFunction({
-        contract: CONTRACT_ID,
-        function: "get_total_campaigns",
-        args: [],
-      }),
-    )
-    .setTimeout(30)
-    .build();
-
-  const sim = await server.simulateTransaction(tx);
-  if (rpc.Api.isSimulationError(sim)) {
-    throw new Error(`Simulation failed: ${sim.error}`);
-  }
-  if (!sim.result) throw new Error("Failed to get total campaigns: no result");
-  const result = scValToNative(sim.result.retval);
-  return BigInt(result);
+  const result = await simulateRead("get_total_campaigns", [], {
+    missingResultMessage: "Failed to get total campaigns: no result",
+  });
+  return BigInt(result as string | number | bigint | boolean);
 }
 
 /**
@@ -330,29 +309,9 @@ export async function getTotalCampaigns(): Promise<bigint> {
 }
 
 export async function getOwner(): Promise<string> {
-  const tx = new TransactionBuilder(
-    new Account("GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF", "0"),
-    {
-      fee: "100",
-      networkPassphrase: NETWORK_PASSPHRASE,
-    },
-  )
-    .addOperation(
-      Operation.invokeContractFunction({
-        contract: CONTRACT_ID,
-        function: "get_owner",
-        args: [],
-      }),
-    )
-    .setTimeout(30)
-    .build();
-
-  const sim = await server.simulateTransaction(tx);
-  if (rpc.Api.isSimulationError(sim)) {
-    throw new Error(`Simulation failed: ${sim.error}`);
-  }
-  if (!sim.result) throw new Error("Failed to get owner: no result");
-  const result = scValToNative(sim.result.retval);
+  const result = await simulateRead("get_owner", [], {
+    missingResultMessage: "Failed to get owner: no result",
+  });
   return String(result);
 }
 
@@ -811,29 +770,12 @@ export interface TopDonor {
 
 /** Returns the contract's top-5 donor leaderboard for a campaign, highest first. */
 export async function getTopDonors(campaignId: bigint): Promise<TopDonor[]> {
-  const tx = new TransactionBuilder(
-    new Account("GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF", "0"),
-    {
-      fee: "100",
-      networkPassphrase: NETWORK_PASSPHRASE,
-    },
-  )
-    .addOperation(
-      Operation.invokeContractFunction({
-        contract: CONTRACT_ID,
-        function: "get_top_donors",
-        args: [nativeToScVal(campaignId, { type: "u64" })],
-      }),
-    )
-    .setTimeout(30)
-    .build();
-
-  const sim = await server.simulateTransaction(tx);
-  if (rpc.Api.isSimulationError(sim)) {
-    throw new Error(`Simulation failed: ${sim.error}`);
-  }
-  if (!sim.result) return [];
-  const result = scValToNative(sim.result.retval);
+  const result = await simulateRead(
+    "get_top_donors",
+    [nativeToScVal(campaignId, { type: "u64" })],
+    { allowMissingResult: true },
+  );
+  if (result === undefined) return [];
   const rawList = Array.isArray(result) ? result : [];
   return rawList.map((entry: unknown) => {
     const pair = Array.isArray(entry) ? entry : [];
@@ -851,29 +793,10 @@ export interface CampaignUpdate {
 }
 
 export async function getUpdates(campaignId: bigint): Promise<CampaignUpdate[]> {
-  const tx = new TransactionBuilder(
-    new Account("GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF", "0"),
-    {
-      fee: "100",
-      networkPassphrase: NETWORK_PASSPHRASE,
-    },
-  )
-    .addOperation(
-      Operation.invokeContractFunction({
-        contract: CONTRACT_ID,
-        function: "get_updates",
-        args: [nativeToScVal(campaignId, { type: "u64" })],
-      }),
-    )
-    .setTimeout(30)
-    .build();
-
-  const sim = await server.simulateTransaction(tx);
-  if (rpc.Api.isSimulationError(sim)) {
-    throw new Error(`Simulation failed: ${sim.error}`);
-  }
-  if (!sim.result) return [];
-  const result = scValToNative(sim.result.retval);
+  const result = await simulateRead("get_updates", [nativeToScVal(campaignId, { type: "u64" })], {
+    allowMissingResult: true,
+  });
+  if (result === undefined) return [];
   if (!Array.isArray(result) || !result.every(isNativeCampaignUpdate)) {
     throw new Error("Invalid updates result");
   }
@@ -884,30 +807,11 @@ export async function getUpdates(campaignId: bigint): Promise<CampaignUpdate[]> 
 }
 
 export async function getSACBalance(contractId: string, userAddress: string): Promise<bigint> {
-  const tx = new TransactionBuilder(
-    new Account("GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF", "0"),
-    {
-      fee: "100",
-      networkPassphrase: NETWORK_PASSPHRASE,
-    },
-  )
-    .addOperation(
-      Operation.invokeContractFunction({
-        contract: contractId,
-        function: "balance",
-        args: [new Address(userAddress).toScVal()],
-      }),
-    )
-    .setTimeout(30)
-    .build();
-
-  const sim = await server.simulateTransaction(tx);
-  if (rpc.Api.isSimulationError(sim)) {
-    throw new Error(`Simulation failed: ${sim.error}`);
-  }
-  if (!sim.result) throw new Error("Failed to get balance: no result");
-  const result = scValToNative(sim.result.retval);
-  return BigInt(result);
+  const result = await simulateRead("balance", [new Address(userAddress).toScVal()], {
+    contractId,
+    missingResultMessage: "Failed to get balance: no result",
+  });
+  return BigInt(result as string | number | bigint | boolean);
 }
 
 /**
@@ -994,51 +898,24 @@ export interface TokenMetadata {
 }
 
 export async function getTokenMetadata(contractId: string): Promise<TokenMetadata> {
-  const txSymbol = new TransactionBuilder(
-    new Account("GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF", "0"),
-    {
-      fee: "100",
-      networkPassphrase: NETWORK_PASSPHRASE,
-    },
-  )
-    .addOperation(
-      Operation.invokeContractFunction({
-        contract: contractId,
-        function: "symbol",
-        args: [],
-      }),
-    )
-    .setTimeout(30)
-    .build();
-
-  const simSymbol = await server.simulateTransaction(txSymbol);
-  if (rpc.Api.isSimulationError(simSymbol) || !simSymbol.result) {
-    throw new Error("Failed to fetch symbol or not a valid SAC/Token contract");
-  }
-  const symbol = scValToNative(simSymbol.result.retval).toString();
-
-  const txDecimals = new TransactionBuilder(
-    new Account("GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF", "0"),
-    {
-      fee: "100",
-      networkPassphrase: NETWORK_PASSPHRASE,
-    },
-  )
-    .addOperation(
-      Operation.invokeContractFunction({
-        contract: contractId,
-        function: "decimals",
-        args: [],
-      }),
-    )
-    .setTimeout(30)
-    .build();
-
-  const simDecimals = await server.simulateTransaction(txDecimals);
-  if (rpc.Api.isSimulationError(simDecimals) || !simDecimals.result) {
-    throw new Error("Failed to fetch decimals or not a valid SAC/Token contract");
-  }
-  const decimals = Number(scValToNative(simDecimals.result.retval));
+  const tokenReadOptions = {
+    contractId,
+  };
+  const symbol = String(
+    await simulateRead("symbol", [], {
+      ...tokenReadOptions,
+      missingResultMessage: "Failed to fetch symbol or not a valid SAC/Token contract",
+      simulationError: () => new Error("Failed to fetch symbol or not a valid SAC/Token contract"),
+    }),
+  );
+  const decimals = Number(
+    await simulateRead("decimals", [], {
+      ...tokenReadOptions,
+      missingResultMessage: "Failed to fetch decimals or not a valid SAC/Token contract",
+      simulationError: () =>
+        new Error("Failed to fetch decimals or not a valid SAC/Token contract"),
+    }),
+  );
 
   return { symbol, decimals };
 }

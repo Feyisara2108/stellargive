@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
-import { Account, Keypair, StrKey } from "@stellar/stellar-sdk";
+import { Account, Keypair, rpc, StrKey } from "@stellar/stellar-sdk";
 
 const mocks = vi.hoisted(() => ({
   getAccount: vi.fn(),
@@ -34,6 +34,9 @@ import {
   submitTransactionWithKeypair,
   SEND_RETRY_ATTEMPTS,
   SEND_RETRY_DELAY_MS,
+  isLocalRpcUrl,
+  RPC_URL,
+  getOwner,
 } from "@/lib/soroban";
 import { NETWORK_RETRY_EXHAUSTED_MESSAGE } from "@/lib/contractErrors";
 
@@ -58,6 +61,51 @@ describe("computeMinimumReserve", () => {
         sellingLiabilities: 1_234n,
       }),
     ).toBe((2n + 3n + 2n - 1n) * 5_000_000n + 1_234n);
+  });
+});
+
+describe("isLocalRpcUrl", () => {
+  it.each([
+    ["http://localhost:8000/rpc", true],
+    ["http://127.0.0.1:8000/rpc", true],
+    ["http://[::1]:8000/rpc", true],
+    ["https://soroban-testnet.stellar.org", false],
+    ["http://rpc.example.com", false],
+  ])("identifies %s as local: %s", (url, expected) => {
+    expect(isLocalRpcUrl(url)).toBe(expected);
+  });
+
+  it("allows HTTP only for local RPC URLs and logs remote HTTP configuration", async () => {
+    expect(rpc.Server).toHaveBeenCalledWith(RPC_URL, expect.objectContaining({ allowHttp: true }));
+
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.stubEnv("NEXT_PUBLIC_SOROBAN_RPC_URL", "http://rpc.example.com");
+    vi.resetModules();
+
+    try {
+      const sdk = await import("@stellar/stellar-sdk");
+      await import("@/lib/soroban");
+
+      expect(sdk.rpc.Server).toHaveBeenLastCalledWith(
+        "http://rpc.example.com",
+        expect.objectContaining({ allowHttp: false }),
+      );
+      expect(consoleError).toHaveBeenCalledWith(
+        expect.stringContaining("NEXT_PUBLIC_SOROBAN_RPC_URL"),
+      );
+    } finally {
+      consoleError.mockRestore();
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
+  });
+});
+
+describe("read simulation errors", () => {
+  it("throws the existing simulation error when a read simulation fails", async () => {
+    mocks.simulateTransaction.mockResolvedValue({ error: "read failed" });
+
+    await expect(getOwner()).rejects.toThrow("Simulation failed: read failed");
   });
 });
 

@@ -1,10 +1,9 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { Profiler } from "react";
 import { render, screen } from "@/test/render";
 import userEvent from "@testing-library/user-event";
 import { axe, toHaveNoViolations } from "jest-axe";
 import { CampaignCard, getDeadlineUrgency } from "./CampaignCard";
-import { useXlmPrice } from "@/hooks/useSoroban";
+import { useTokenMetadata, useXlmPrice } from "@/hooks/useSoroban";
 import { NATIVE_XLM_CONTRACT_ID } from "@/lib/tokens";
 import type { Campaign } from "@/lib/soroban";
 
@@ -554,9 +553,7 @@ describe("CampaignCard", () => {
       const before = screen.getByText(/Ends/i).textContent;
 
       rerender(
-        <CampaignCard
-          campaign={{ ...baseCampaign, deadline: BigInt(nowSec() + 60 * ONE_DAY) }}
-        />,
+        <CampaignCard campaign={{ ...baseCampaign, deadline: BigInt(nowSec() + 60 * ONE_DAY) }} />,
       );
 
       const after = screen.getByText(/Ends/i).textContent;
@@ -613,27 +610,22 @@ describe("CampaignCard", () => {
     });
 
     it("does not re-render when rerendered with an equal-valued new campaign object", () => {
-      const onRender = vi.fn();
-      const { rerender } = render(
-        <Profiler id="campaign-card" onRender={onRender}>
-          <CampaignCard campaign={baseCampaign} />
-        </Profiler>,
-      );
-      expect(onRender).toHaveBeenCalledTimes(1);
+      const metadataHook = vi.mocked(useTokenMetadata);
+      metadataHook.mockClear();
+      const { rerender } = render(<CampaignCard campaign={baseCampaign} />);
+      expect(metadataHook).toHaveBeenCalledTimes(1);
 
       rerender(
-        <Profiler id="campaign-card" onRender={onRender}>
-          <CampaignCard
-            campaign={{
-              ...baseCampaign,
-              beneficiaries: baseCampaign.beneficiaries.map((b) => ({ ...b })),
-              tags: baseCampaign.tags ? [...baseCampaign.tags] : undefined,
-            }}
-          />
-        </Profiler>,
+        <CampaignCard
+          campaign={{
+            ...baseCampaign,
+            beneficiaries: baseCampaign.beneficiaries.map((b) => ({ ...b })),
+            tags: baseCampaign.tags ? [...baseCampaign.tags] : undefined,
+          }}
+        />,
       );
 
-      expect(onRender).toHaveBeenCalledTimes(1);
+      expect(metadataHook).toHaveBeenCalledTimes(1);
     });
   });
 });
@@ -647,9 +639,7 @@ describe("CampaignCard — USD toggle", () => {
     vi.mocked(useXlmPrice).mockReturnValue({ data: 0.12, isLoading: false } as any);
     render(<CampaignCard campaign={baseCampaign} />);
 
-    expect(
-      screen.queryByRole("button", { name: /Switch display to/i }),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Switch display to/i })).not.toBeInTheDocument();
     expect(screen.getByText("350000 XLM")).toBeInTheDocument();
   });
 
@@ -680,9 +670,7 @@ describe("CampaignCard — USD toggle", () => {
     const otherTokenCampaign = { ...nativeCampaign, accepted_token: baseCampaign.accepted_token };
     rerender(<CampaignCard campaign={otherTokenCampaign} />);
 
-    expect(
-      screen.queryByRole("button", { name: /Switch display to/i }),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Switch display to/i })).not.toBeInTheDocument();
     expect(screen.getByText("350000 XLM")).toBeInTheDocument();
   });
 });

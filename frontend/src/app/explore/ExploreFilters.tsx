@@ -169,7 +169,7 @@ export function ExploreFilters({
             <button
               key={tag}
               type="button"
-              onClick={() => setActiveTagFilter((prev) => (prev === tag ? "" : tag))}
+              onClick={() => setActiveTagFilter(activeTagFilter === tag ? "" : tag)}
               aria-pressed={activeTagFilter === tag}
               className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                 activeTagFilter === tag
@@ -186,7 +186,7 @@ export function ExploreFilters({
       <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
         <button
           type="button"
-          onClick={() => setSavedOnly((v) => !v)}
+          onClick={() => setSavedOnly(!savedOnly)}
           aria-pressed={savedOnly}
           className={`inline-flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
             savedOnly

@@ -162,7 +162,7 @@ describe("RecentDonations — address links", () => {
     render(<RecentDonations campaignId={CAMPAIGN_ID} />);
     // The header's "View All" is also a link (#1414), so pick the donor's by name.
     const link = screen.getByRole("link", {
-      name: `${REAL_DONOR.slice(0, 4)}...${REAL_DONOR.slice(-4)}`,
+      name: `View account ${REAL_DONOR} on StellarExpert (opens in a new tab)`,
     });
     expect(link).toHaveAttribute(
       "href",

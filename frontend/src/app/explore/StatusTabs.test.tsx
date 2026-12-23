@@ -51,6 +51,8 @@ function getTab(name: string) {
 
 // ── tests ────────────────────────────────────────────────────────────────────
 beforeEach(() => {
+  currentStatus = "";
+  mockReplace.mockClear();
   setMockCampaigns([]);
 });
 
@@ -97,43 +99,63 @@ describe("Status tabs – ARIA wiring", () => {
 
 describe("Status tabs – keyboard navigation", () => {
   it("ArrowRight moves focus and selection to the next tab (wraps around)", () => {
-    renderPage();
+    const view = renderPage();
     const activeTab = getTab("active");
     activeTab.focus();
 
     fireEvent.keyDown(activeTab, { key: "ArrowRight" });
+    view.rerender(
+      <MockWalletProvider>
+        <ExplorePage />
+      </MockWalletProvider>,
+    );
     expect(document.activeElement).toBe(getTab("funded"));
     expect(getTab("funded")).toHaveAttribute("aria-selected", "true");
   });
 
   it("ArrowLeft moves focus and selection to the previous tab (wraps around)", () => {
-    renderPage();
+    const view = renderPage();
     const allTab = getTab("all");
     allTab.focus();
 
     fireEvent.keyDown(allTab, { key: "ArrowLeft" });
+    view.rerender(
+      <MockWalletProvider>
+        <ExplorePage />
+      </MockWalletProvider>,
+    );
     // Wrap: 'all' (index 0) → 'funded' (index 2)
     expect(document.activeElement).toBe(getTab("funded"));
     expect(getTab("funded")).toHaveAttribute("aria-selected", "true");
   });
 
   it("Home key moves focus to the first tab", () => {
-    renderPage();
+    const view = renderPage();
     const fundedTab = getTab("funded");
     fireEvent.click(fundedTab); // select last tab first
     fundedTab.focus();
 
     fireEvent.keyDown(fundedTab, { key: "Home" });
+    view.rerender(
+      <MockWalletProvider>
+        <ExplorePage />
+      </MockWalletProvider>,
+    );
     expect(document.activeElement).toBe(getTab("all"));
   });
 
   it("End key moves focus to the last tab", () => {
-    renderPage();
+    const view = renderPage();
     const allTab = getTab("all");
     fireEvent.click(allTab);
     allTab.focus();
 
     fireEvent.keyDown(allTab, { key: "End" });
+    view.rerender(
+      <MockWalletProvider>
+        <ExplorePage />
+      </MockWalletProvider>,
+    );
     expect(document.activeElement).toBe(getTab("funded"));
   });
 });
